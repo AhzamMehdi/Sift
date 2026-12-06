@@ -6,7 +6,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { api, errorMessage } from "./lib/api";
 import { setState, signedIn } from "./lib/store";
 import type { SignInOutcome } from "./lib/types";
-import { InfoBar, ProgressBar } from "./win/Controls";
+import { AppLogo, InfoBar, ProgressBar } from "./win/Controls";
 
 type Step = { kind: "password" } | { kind: "2fa"; pendingToken: string } | { kind: "email" } | { kind: "code" };
 
@@ -76,7 +76,7 @@ export function SignInDialog() {
         </div>
         <div className="dialog-body flex flex-col gap-[11px]">
           <div className="flex gap-[11px]">
-            <img src="/icon.png" width={40} height={40} alt="" />
+            <AppLogo size={48} className="shrink-0" />
             <div style={{ color: "var(--text-2)" }}>
               {step.kind === "2fa"
                 ? "Enter the 6-digit code from your authenticator app, or one of your backup codes."
