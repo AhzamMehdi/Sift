@@ -11,7 +11,8 @@ Built with Rust + Tauri 2 + React + TypeScript + d3-hierarchy.
 **WinBS changes nothing unless you ask.** It reads file information, the registry and the
 shell. It changes things in four ways, each only when you ask: deleting files and folders
 you pick from a scan (safe removal), cleaning junk (Junk Cleaner), turning a startup app on
-or off (Startup), and starting an app's own uninstaller (Installed Apps).
+or off (Startup), and uninstalling an app (Installed Apps: the app's own uninstaller, or
+Windows' package manager for Microsoft Store apps).
 
 ## VORP account
 
@@ -22,8 +23,8 @@ app data folder; File > Sign out deletes it.
 
 What WinBS sends to VORP, only while signed in: the sign-in itself, and after each completed scan a small
 summary — app version, number of scans kept, total bytes of the latest scan of each
-location and when the last scan finished. File names, paths and scan contents never
-leave the PC. All requests are made from Rust (`src-tauri/src/vorp.rs`); the UI's CSP
+location and when the last scan finished. File names, paths, scan contents and the list of
+installed apps never leave the PC. All requests are made from Rust (`src-tauri/src/vorp.rs`); the UI's CSP
 still allows IPC only. Set `WINBS_VORP_API` to point at a local VORP API for development.
 
 ## Interface
@@ -51,7 +52,7 @@ A traditional Windows desktop layout, following Microsoft's Win32 guidelines (Se
 | Drives | Capacity, free space, apps and junk at a glance | Win32 volume APIs |
 | Disk Analyzer | Tree list over a treemap, address bar, details pane, search | Scan database |
 | Junk Cleaner | Temp files, Windows/browser/app caches, thumbnails, logs, Recycle Bin; Clean deletes them | Walk of known locations, `SHQueryRecycleBin`, `SHEmptyRecycleBin` |
-| Installed Apps | Name, publisher, install date, size, version, safety; Uninstall | Uninstall registry keys (+ measured folder size from scans) |
+| Installed Apps | Desktop and Microsoft Store apps: name, publisher, source, install date, size, version, safety; Uninstall | Uninstall registry keys (+ measured folder size from scans); Windows' package manager for Store and other packaged apps |
 | Startup | Startup apps with the enabled state Task Manager uses; Enable/Disable | Run keys, Startup folders, `StartupApproved` |
 | Large Files | Largest files by size and type | Scan database |
 | Duplicates | Same-size candidates, verified byte for byte on request | Scan database + read-only file comparison |
@@ -119,7 +120,8 @@ only registry write in WinBS.
 
 ## Uninstalling apps
 
-Uninstall on the Installed Apps tab (or Del) starts the app's own uninstaller, as Settings >
+Uninstall on the Installed Apps tab (or Del) starts the app's own uninstaller, or for a
+Microsoft Store or other packaged app asks Windows' package manager to remove it, as Settings >
 Apps does; WinBS never deletes an app's files or registry entries itself
 (`src-tauri/src/uninstall.rs`).
 
@@ -131,10 +133,28 @@ Apps does; WinBS never deletes an app's files or registry entries itself
   uninstall command; a bare program name in it (`MsiExec.exe`, `winget`) is looked up only
   in System32 and the app alias folder, never elsewhere on the search path. The quiet
   uninstall command is never used, so the uninstaller shows its steps and can be cancelled.
+- Packaged apps (`src-tauri/src/packages.rs`) are removed for the current user only, with
+  their data for that user, as Settings does; no administrator permission is needed. Packages
+  that are part of Windows, frameworks other apps run on, the Microsoft Store, App Installer
+  (winget) and Windows Security are Protected, as are packages that only give a desktop app
+  its newer Windows features (Notepad++ or WinRAR's File Explorer menu, say): uninstall that
+  desktop app instead. Runtimes, codecs, language packs, hardware utilities and anything not
+  signed by the Store are Review first. If Windows refuses, its reason is shown and kept in
+  File > Removal history.
 - Windows asks for administrator permission when the uninstaller needs it.
 - WinBS then checks every 2 seconds, for up to an hour, whether the app's registry entry is
   gone (many uninstallers hand over to a copy of themselves and exit at once, so the first
   process ending proves nothing). The outcome goes into File > Removal history.
+
+### Microsoft Store apps
+
+Store and other packaged (MSIX/AppX) apps come from Windows' package manager
+(`PackageManager`), for the current user, the same source Settings > Apps uses; they have no
+Uninstall registry entry. Packages that are part of Windows, frameworks and packages that
+belong to a desktop app are hidden unless "Show system components and updates" is ticked.
+A package's size is its files (cached for the session: a package's files never change
+without a new version) plus the current user's data in `%LOCALAPPDATA%\Packages`, measured
+when the list is read. Its icon is the logo the package declares.
 
 Opt-in check that plans (never runs) an uninstall for every app on the PC:
 
@@ -245,7 +265,8 @@ src-tauri/src/
   dupes.rs       byte-for-byte duplicate verification (skips online-only and changed files)
   junk.rs        read-only measurement of known junk locations
   clean.rs       junk cleaning: re-derived locations, recent/in-use/link skips, Recycle Bin
-  apps.rs        installed apps from the Uninstall registry keys
+  apps.rs        installed apps from the Uninstall registry keys, plus packages
+  packages.rs    Microsoft Store and other packaged apps (package manager), package removal
   startup.rs     startup entries, .lnk parsing, version resources, enable/disable
   uninstall.rs   starts an app's own uninstaller and watches for the app to disappear
   safety.rs      rule-based safety guidance
@@ -268,7 +289,9 @@ src/
   The Duplicates tab detects hard links when it compares contents.
 - Without administrator rights, protected folders are counted as unreadable;
   File > Restart as administrator relaunches WinBS elevated.
-- Microsoft Store apps, scheduled tasks and services are not listed yet.
+- Scheduled tasks and services are not listed yet.
+- Microsoft Store apps are listed for the Windows account WinBS runs as; packages installed
+  just for other accounts aren't shown.
 - "Scan with WinBS" is in the classic menu, so Windows 11 shows it under "Show more
   options". While WinBS runs as administrator, the menu opens a second, normal WinBS
   window: Windows does not let a normal launch hand over to an elevated one.

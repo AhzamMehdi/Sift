@@ -202,14 +202,25 @@ export interface InstalledApp {
   windowsInstaller: boolean;
   scope: "allUsers" | "currentUser";
   architecture: string;
-  registryKey: string;
+  registryKey: string | null;
   displayIcon: string | null;
   helpLink: string | null;
   aboutUrl: string | null;
   comments: string | null;
   hiddenReason: string | null;
   safety: AppSafety;
+  source: AppSource;
+  /** Packages only (Microsoft Store and other packaged apps). */
+  packageFullName: string | null;
+  packageFamilyName: string | null;
+  /** Packages only: the current user's data folder for the app, and its size. */
+  dataLocation: string | null;
+  dataSize: number | null;
 }
+
+/** desktop: own installer (Uninstall registry keys); store: Microsoft Store package;
+ *  windows: package that is part of Windows; package: package from outside the Store. */
+export type AppSource = "desktop" | "store" | "windows" | "package";
 
 export interface StartupItem {
   id: string;
@@ -257,8 +268,10 @@ export interface JunkReport {
 
 export interface UninstallStarted {
   name: string;
-  /** The command WinBS started. */
+  /** The command WinBS started, or the package Windows is removing. */
   command: string;
+  /** true when Windows removes a package rather than the app's own uninstaller running. */
+  package: boolean;
 }
 
 export interface UninstallEvent {
@@ -266,6 +279,8 @@ export interface UninstallEvent {
   name: string;
   /** exited: the uninstaller's process ended; removed: the app is gone; stillInstalled: the watch ended without removal. */
   phase: "exited" | "removed" | "stillInstalled";
+  /** Why the app is still installed, when Windows said (packages). */
+  message: string | null;
 }
 
 // Junk cleaning (src-tauri/src/clean.rs).
@@ -350,7 +365,8 @@ export type IconRequest =
   | { kind: "folder"; value?: string; large?: boolean }
   | { kind: "drive"; value: string; large?: boolean }
   | { kind: "file"; value: string; large?: boolean }
-  | { kind: "location"; value: string; large?: boolean };
+  | { kind: "location"; value: string; large?: boolean }
+  | { kind: "package"; value: string; large?: boolean };
 
 // Safe removal (src-tauri/src/removal.rs).
 

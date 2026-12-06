@@ -119,7 +119,7 @@
     <section id="safety" class="section wrap" aria-labelledby="safety-title">
       <div class="section-head">
         <h2 id="safety-title">WinBS changes nothing unless you ask.</h2>
-        <p>Scanning only reads. WinBS changes something only when you ask: deleting files and folders you pick from a scan, cleaning junk, turning a startup app on or off, or starting an app's own uninstaller. It checks each item again first.</p>
+        <p>Scanning only reads. WinBS changes something only when you ask: deleting files and folders you pick from a scan, cleaning junk, turning a startup app on or off, or uninstalling an app. It checks each item again first.</p>
       </div>
 
       <div class="safety">
@@ -163,7 +163,7 @@
             <tr><th scope="row">Drives</th><td>Capacity, free space, apps and junk for each drive</td><td>Scan a drive</td></tr>
             <tr><th scope="row">Disk Analyzer</th><td>Folders as a tree list over a treemap, with a details pane and search</td><td>Open folders, search, delete</td></tr>
             <tr><th scope="row">Junk Cleaner</th><td>Temporary files, Windows, browser and app caches, thumbnails, logs and the Recycle Bin</td><td>Clean the ones you pick, after a list of exactly what goes</td></tr>
-            <tr><th scope="row">Installed Apps</th><td>Name, publisher, install date, size, version and a safety rating</td><td>Uninstall with the app's own uninstaller</td></tr>
+            <tr><th scope="row">Installed Apps</th><td>Desktop and Microsoft Store apps: name, publisher, install date, size, version and a safety rating</td><td>Uninstall: desktop apps with their own uninstaller, Store apps through Windows, as Settings does</td></tr>
             <tr><th scope="row">Startup</th><td>Apps that start with Windows, enabled or disabled as Task Manager shows them</td><td>Enable or disable, the same way Task Manager does</td></tr>
             <tr><th scope="row">Large Files</th><td>The biggest files in a scan, by size and type</td><td>Delete</td></tr>
             <tr><th scope="row">Duplicates</th><td>Files of the same size, compared byte for byte when you ask</td><td>Verify, delete</td></tr>
@@ -221,7 +221,7 @@
             <dt>Signed in</dt>
             <dd>Your sign-in, and after each completed scan a short summary: the WinBS version, how many scans you've kept, the total size of the drives and folders you've scanned, and when the last scan finished.</dd>
             <dt>Never</dt>
-            <dd>File names, folder names, paths or anything else from inside a scan. Scans stay in a database on your PC.</dd>
+            <dd>File names, folder names, paths or anything else from inside a scan, and the apps you have installed. Scans stay in a database on your PC.</dd>
           </dl>
         </div>
       </div>
@@ -265,7 +265,7 @@
             </details>
             <details>
               <summary>What isn't finished yet?</summary>
-              <p>Microsoft Store apps, scheduled tasks and services aren't listed yet.</p>
+              <p>Scheduled tasks and services aren't listed yet.</p>
             </details>
             <details>
               <summary>Why do some protected folders show as unreadable?</summary>

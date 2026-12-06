@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::*;
-use crate::apps::AppSafety;
+use crate::apps::{AppSafety, AppSource};
 
 fn app(id: &str, level: SafetyLevel, uninstall: Option<&str>, msi: bool) -> InstalledApp {
     InstalledApp {
@@ -25,13 +25,34 @@ fn app(id: &str, level: SafetyLevel, uninstall: Option<&str>, msi: bool) -> Inst
         windows_installer: msi,
         scope: "allUsers".into(),
         architecture: "x64".into(),
-        registry_key: String::new(),
+        registry_key: None,
         display_icon: None,
         help_link: None,
         about_url: None,
         comments: None,
         hidden_reason: None,
         safety: AppSafety { level, reason: "Because.".into() },
+        source: AppSource::Desktop,
+        package_full_name: None,
+        package_family_name: None,
+        data_location: None,
+        data_size: None,
+    }
+}
+
+const PACKAGE: &str = "Contoso.Notes_2.1.0.0_x64__8wekyb3d8bbwe";
+
+fn package(level: SafetyLevel) -> InstalledApp {
+    InstalledApp {
+        source: AppSource::Store,
+        package_full_name: Some(PACKAGE.into()),
+        package_family_name: Some("Contoso.Notes_8wekyb3d8bbwe".into()),
+        measured_size: Some(4_000),
+        data_size: Some(1_000),
+        estimated_size: None,
+        scope: "currentUser".into(),
+        install_location: Some(format!(r"C:\Program Files\WindowsApps\{PACKAGE}")),
+        ..app(&crate::packages::id_for(PACKAGE), level, None, false)
     }
 }
 
@@ -128,6 +149,23 @@ fn protected_review_and_missing_uninstallers_are_refused() {
 }
 
 #[test]
+fn packages_are_removed_by_windows_after_the_same_checks() {
+    let dirs = [PathBuf::from(SYS)];
+    assert_eq!(uninstaller(&package(SafetyLevel::Safe), false, &on_disk, &dirs).unwrap(), Uninstaller::Package(PACKAGE.into()));
+    assert!(uninstaller(&package(SafetyLevel::Protected), true, &on_disk, &dirs).is_err());
+    assert!(uninstaller(&package(SafetyLevel::Review), false, &on_disk, &dirs).is_err());
+    assert!(uninstaller(&package(SafetyLevel::Review), true, &on_disk, &dirs).is_ok());
+    // Never through an uninstaller command, even if one were somehow set.
+    let mut odd = package(SafetyLevel::Safe);
+    odd.uninstall_command = Some(r#""C:\Program Files\Example\uninst.exe""#.into());
+    assert!(plan(&odd, false, &on_disk, &dirs).is_err());
+    assert!(matches!(uninstaller(&odd, false, &on_disk, &dirs), Ok(Uninstaller::Package(_))));
+    // Desktop apps still get their own uninstaller.
+    let desktop = app("HKLM|64|Example", SafetyLevel::Safe, Some(r#""C:\Program Files\Example\uninst.exe""#), false);
+    assert!(matches!(uninstaller(&desktop, false, &on_disk, &dirs), Ok(Uninstaller::Program(_))));
+}
+
+#[test]
 fn never_uninstalls_itself() {
     let mut a = app("HKCU|64|WinBS", SafetyLevel::Safe, Some(r#""C:\Program Files\Example\uninst.exe""#), false);
     a.name = "WinBS".into();
@@ -165,13 +203,23 @@ fn logs_to_the_removal_history() {
     crate::db::init(&db).unwrap();
     let conn = crate::db::open(&db).unwrap();
     let a = app("HKLM|64|E", SafetyLevel::Safe, None, false);
-    log(&conn, &a, true).unwrap();
-    log(&conn, &a, false).unwrap();
+    log(&conn, &a, true, None).unwrap();
+    log(&conn, &a, false, None).unwrap();
     let entries = crate::removal::recent_log(&conn, 10).unwrap();
     assert_eq!(entries.len(), 2);
     assert_eq!((entries[1].outcome.as_str(), entries[1].mode.as_str(), entries[1].bytes), ("removed", "uninstall", 5_000));
     assert_eq!(entries[1].path, r"C:\Program Files\Example");
     assert_eq!((entries[0].outcome.as_str(), entries[0].bytes), ("skipped", 0));
+
+    // Packages: their files and data are freed; Windows' reason is kept when one stays.
+    let p = package(SafetyLevel::Safe);
+    log(&conn, &p, true, None).unwrap();
+    log(&conn, &p, false, Some("The app is in use.")).unwrap();
+    let entries = crate::removal::recent_log(&conn, 10).unwrap();
+    let message = |i: usize| entries[i].message.clone().unwrap_or_default();
+    assert_eq!((entries[1].outcome.as_str(), entries[1].bytes), ("removed", 5_000));
+    assert!(message(1).contains("Windows removed the package"), "{}", message(1));
+    assert!(message(0).ends_with("still installed: The app is in use."), "{}", message(0));
 }
 
 /// Opt-in, read-only: plan (never launch) an uninstall for every app on this PC.
@@ -184,10 +232,14 @@ fn real_apps_plan() {
     let apps = crate::apps::list();
     let mut ok = 0;
     for a in &apps {
-        match plan(a, true, &program_exists, &dirs) {
-            Ok(p) => {
+        match uninstaller(a, true, &program_exists, &dirs) {
+            Ok(Uninstaller::Program(p)) => {
                 ok += 1;
                 println!("OK    {} -> {}", a.name, p.command_line());
+            }
+            Ok(Uninstaller::Package(full)) => {
+                ok += 1;
+                println!("OK    {} -> remove package {full}", a.name);
             }
             Err(e) => println!("NO    {} ({:?}): {e}", a.name, a.safety.level),
         }

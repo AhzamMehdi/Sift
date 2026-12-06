@@ -62,6 +62,10 @@ export function reveal(path: string) {
   api.revealPath(path).catch((e) => notify("error", errorMessage(e)));
 }
 
+export function openFolder(path: string) {
+  api.openFolder(path).catch((e) => notify("error", errorMessage(e)));
+}
+
 export function properties(path: string) {
   api.properties(path).catch((e) => notify("error", errorMessage(e)));
 }

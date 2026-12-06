@@ -28,6 +28,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
+# Already in the build through Tauri; these features add Windows' package manager (Store apps).
+windows = { version = "0.62", features = ["ApplicationModel", "Management_Deployment", "System"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

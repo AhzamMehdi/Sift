@@ -62,7 +62,7 @@ export function Glyph({ g, size = 14, className = "", style }: { g: string; size
 /** A native shell icon (file type, folder, drive or app), with a glyph while loading. */
 export function ShellIcon({ req, size = 16, fallback = G.page }: { req: IconRequest | null; size?: number; fallback?: string }) {
   const src = useShellIcon(req);
-  if (src) return <img src={src} width={size} height={size} alt="" draggable={false} style={{ flexShrink: 0 }} />;
+  if (src) return <img src={src} width={size} height={size} alt="" draggable={false} style={{ flexShrink: 0, objectFit: "contain" }} />;
   return <Glyph g={fallback} size={size - 2} style={{ width: size, flexShrink: 0, color: "var(--text-3)" }} />;
 }
 

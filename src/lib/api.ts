@@ -81,6 +81,8 @@ export const api = {
   icons: (requests: IconRequest[]) => invoke<(string | null)[]>("get_icons", { requests }),
   typeNames: (extensions: string[]) => invoke<{ extension: string; name: string }[]>("get_type_names", { extensions }),
   revealPath: (path: string) => invoke<void>("reveal_path", { path }),
+  /** Opens the folder itself (for package folders, whose parent can't be listed). */
+  openFolder: (path: string) => invoke<void>("open_folder", { path }),
   revealEntry: (entryId: number) => invoke<void>("reveal_entry", { entryId }),
   properties: (path: string) => invoke<void>("show_properties", { path }),
   entryProperties: (entryId: number) => invoke<void>("show_entry_properties", { entryId }),

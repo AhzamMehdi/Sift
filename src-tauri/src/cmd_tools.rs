@@ -10,6 +10,7 @@ use tauri::State;
 use tauri::ipc::Channel;
 
 use crate::apps::{self, InstalledApp};
+use crate::packages;
 use crate::categories::Category;
 use crate::commands::{AppState, blocking};
 use crate::dupes::{self, Candidate, Verification};
@@ -24,11 +25,15 @@ use crate::db;
 #[tauri::command]
 pub async fn list_installed_apps(state: State<'_, AppState>) -> AppResult<Vec<InstalledApp>> {
     let db_path = state.db_path.clone();
+    let sizes = state.package_sizes.clone();
     blocking(move || {
         let mut list = apps::list();
-        // Where a saved scan covers the install folder, report its measured size too.
+        // Where a saved scan covers a desktop app's install folder, report its measured size too.
         let conn = db::open(&db_path)?;
         for app in &mut list {
+            if app.package_full_name.is_some() {
+                continue;
+            }
             let Some(loc) = app.install_location.clone() else { continue };
             let p = PathBuf::from(&loc);
             if let Some(scan_id) = tools::scan_covering(&conn, &p)? {
@@ -41,6 +46,9 @@ pub async fn list_installed_apps(state: State<'_, AppState>) -> AppResult<Vec<In
                 }
             }
         }
+        // Package folders are rarely in a scan (WindowsApps can't be listed without
+        // administrator rights), so packages are measured directly.
+        packages::measure(&mut list, &sizes);
         Ok(list)
     })
     .await

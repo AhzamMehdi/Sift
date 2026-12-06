@@ -167,8 +167,9 @@ pub async fn set_startup_enabled(id: String, enabled: bool, acknowledge_review: 
     blocking(move || startup::set_enabled(&id, enabled, acknowledge_review)).await
 }
 
-/// Start an app's own uninstaller and watch for the app to disappear. Returns once the
-/// uninstaller has started; progress arrives as `uninstall::EVENT` events.
+/// Start an app's own uninstaller and watch for the app to disappear, or for a packaged app
+/// ask Windows to remove it. Returns once that has started; progress arrives as
+/// `uninstall::EVENT` events.
 #[tauri::command]
 pub async fn uninstall_app(
     app_handle: AppHandle,
@@ -188,7 +189,36 @@ pub async fn uninstall_app(
     let db_path = state.db_path.clone();
     blocking(move || {
         let app = apps::find(&id).ok_or_else(|| AppError::InvalidInput("This app is no longer installed. Refresh the list.".into()))?;
-        let plan = uninstall::plan(&app, acknowledge_review, &uninstall::program_exists, &uninstall::program_dirs())?;
+        let plan = match uninstall::uninstaller(&app, acknowledge_review, &uninstall::program_exists, &uninstall::program_dirs())? {
+            uninstall::Uninstaller::Program(plan) => plan,
+            uninstall::Uninstaller::Package(full_name) => {
+                let name = app.name.clone();
+                let command = format!("Remove package {full_name}");
+                tracing::info!(app = %name, %full_name, "removing package");
+                // One removal per app at a time.
+                if !watching.lock().map(|mut w| w.insert(id.clone())).unwrap_or(false) {
+                    return Err(AppError::InvalidInput(format!("{name} is already being removed.")));
+                }
+                uninstall::remove_package(
+                    app,
+                    full_name,
+                    move |event| {
+                        let _ = app_handle.emit(uninstall::EVENT, event);
+                    },
+                    move |app, removed, detail| {
+                        if let Err(e) = db::open(&db_path).and_then(|conn| uninstall::log(&conn, app, removed, detail)) {
+                            tracing::warn!(error = %e, "could not write the removal log");
+                        }
+                    },
+                    move || {
+                        if let Ok(mut w) = watching.lock() {
+                            w.remove(&id);
+                        }
+                    },
+                );
+                return Ok(UninstallStarted { name, command, package: true });
+            }
+        };
         let command = plan.command_line();
         tracing::info!(app = %app.name, %command, "starting uninstaller");
         let launch_plan = plan.clone();
@@ -209,8 +239,8 @@ pub async fn uninstall_app(
                 move |event| {
                     let _ = app_handle.emit(uninstall::EVENT, event);
                 },
-                move |app, removed| {
-                    if let Err(e) = db::open(&db_path).and_then(|conn| uninstall::log(&conn, app, removed)) {
+                move |app, removed, _| {
+                    if let Err(e) = db::open(&db_path).and_then(|conn| uninstall::log(&conn, app, removed, None)) {
                         tracing::warn!(error = %e, "could not write the removal log");
                     }
                 },
@@ -223,7 +253,7 @@ pub async fn uninstall_app(
         } else {
             uninstall::close_process(process);
         }
-        Ok(UninstallStarted { name, command })
+        Ok(UninstallStarted { name, command, package: false })
     })
     .await
 }

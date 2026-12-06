@@ -299,7 +299,12 @@ export async function uninstallApp(app: InstalledApp, acknowledgeReview = false)
   try {
     const started = await api.uninstallApp(app.id, acknowledgeReview);
     if (!state.uninstalling.includes(app.id)) setState({ uninstalling: [...state.uninstalling, app.id] });
-    notify("info", `${started.name}'s uninstaller is running. Follow its steps; WinBS updates the list when it's done.`);
+    notify(
+      "info",
+      started.package
+        ? `Windows is removing ${started.name}. WinBS updates the list when it's done.`
+        : `${started.name}'s uninstaller is running. Follow its steps; WinBS updates the list when it's done.`,
+    );
     return true;
   } catch (e) {
     notify("error", errorMessage(e));
@@ -314,11 +319,12 @@ function listenForUninstalls() {
   if (uninstallListening) return;
   uninstallListening = true;
   listen<UninstallEvent>("app-uninstall", (e) => {
-    const { id, name, phase } = e.payload;
+    const { id, name, phase, message } = e.payload;
     void loadApps();
     if (phase === "exited") return;
     setState({ uninstalling: state.uninstalling.filter((x) => x !== id) });
     if (phase === "removed") notify("info", `${name} was uninstalled.`);
+    else if (message) notify("error", `${name} wasn't uninstalled. ${message}`);
   }).catch(() => {
     uninstallListening = false;
   });

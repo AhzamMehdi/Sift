@@ -1,7 +1,9 @@
-//! Uninstall: starts an app's own uninstaller, as Settings > Apps does. WinBS never deletes
-//! an app's files or registry entries itself.
+//! Uninstall: starts an app's own uninstaller, or for Microsoft Store and other packaged
+//! apps asks Windows' package manager to remove the package, as Settings > Apps does. WinBS
+//! never deletes an app's files or registry entries itself.
 //!
-//! - The UI sends an app id only; the app is read again from the registry here.
+//! - The UI sends an app id only; the app is read again from Windows here (the registry,
+//!   or the package manager for packages).
 //! - Protected apps (system components, apps Windows marks non-removable, Edge and WebView2)
 //!   are never uninstalled; Review first apps only after the user confirms. WinBS doesn't
 //!   uninstall itself while it runs.
@@ -10,6 +12,8 @@
 //!   is looked up only in System32 and the app alias folder (`WindowsApps`), never on the
 //!   rest of the search path. The quiet uninstall command is never used: the uninstaller
 //!   shows its own steps and can be cancelled there.
+//! - Packages are removed for the current user only, with their data for that user, through
+//!   `packages::remove`; no administrator permission is needed.
 //! - Windows asks for administrator permission when the uninstaller needs it.
 //! - A watcher notices when the app's registry entry goes away, records the outcome in the
 //!   removal log and tells the UI. Many uninstallers hand over to a copy of themselves and
@@ -45,11 +49,22 @@ impl Plan {
     }
 }
 
+/// How an app is uninstalled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Uninstaller {
+    /// Run the app's own uninstaller.
+    Program(Plan),
+    /// Ask the package manager to remove this package (full name) for the current user.
+    Package(String),
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UninstallStarted {
     pub name: String,
     pub command: String,
+    /// true when Windows removes a package, rather than the app's own uninstaller running.
+    pub package: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -69,6 +84,8 @@ pub struct UninstallEvent {
     pub id: String,
     pub name: String,
     pub phase: Phase,
+    /// Why the app is still installed, when Windows said.
+    pub message: Option<String>,
 }
 
 /// A Windows Installer product code such as `{8A69D345-D564-463C-AFF1-A69D9E530F96}`.
@@ -104,11 +121,9 @@ pub fn program_exists(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| !m.is_dir())
 }
 
-/// Work out how to uninstall `app`, or why WinBS won't. `exists` checks a file on disk;
-/// `dirs` is where msiexec.exe and other bare program names are looked up (the first is
-/// System32).
-pub fn plan(app: &InstalledApp, acknowledge_review: bool, exists: &dyn Fn(&Path) -> bool, dirs: &[PathBuf]) -> AppResult<Plan> {
-    let system32 = dirs.first().map(PathBuf::as_path).unwrap_or(Path::new(r"C:\Windows\System32"));
+/// The checks every uninstall passes: never Protected apps, Review first apps only once the
+/// user confirms, and never WinBS itself.
+fn check(app: &InstalledApp, acknowledge_review: bool) -> AppResult<()> {
     match app.safety.level {
         SafetyLevel::Protected => return Err(AppError::InvalidInput(format!("WinBS doesn't uninstall this app. {}", app.safety.reason))),
         SafetyLevel::Review if !acknowledge_review => {
@@ -118,6 +133,28 @@ pub fn plan(app: &InstalledApp, acknowledge_review: bool, exists: &dyn Fn(&Path)
     }
     if is_winbs(app) {
         return Err(AppError::InvalidInput("WinBS can't uninstall itself while it's running. Close WinBS, then uninstall it from Settings > Apps.".into()));
+    }
+    Ok(())
+}
+
+/// Work out how to uninstall `app` (a package, or a desktop app's own uninstaller), or why
+/// WinBS won't. See `plan` for `exists` and `dirs`.
+pub fn uninstaller(app: &InstalledApp, acknowledge_review: bool, exists: &dyn Fn(&Path) -> bool, dirs: &[PathBuf]) -> AppResult<Uninstaller> {
+    if let Some(full) = &app.package_full_name {
+        check(app, acknowledge_review)?;
+        return Ok(Uninstaller::Package(full.clone()));
+    }
+    plan(app, acknowledge_review, exists, dirs).map(Uninstaller::Program)
+}
+
+/// Work out how to run a desktop app's own uninstaller, or why WinBS won't. `exists` checks
+/// a file on disk; `dirs` is where msiexec.exe and other bare program names are looked up
+/// (the first is System32).
+pub fn plan(app: &InstalledApp, acknowledge_review: bool, exists: &dyn Fn(&Path) -> bool, dirs: &[PathBuf]) -> AppResult<Plan> {
+    let system32 = dirs.first().map(PathBuf::as_path).unwrap_or(Path::new(r"C:\Windows\System32"));
+    check(app, acknowledge_review)?;
+    if app.package_full_name.is_some() {
+        return Err(AppError::InvalidInput("Packaged apps are removed by Windows, not by an uninstaller.".into()));
     }
     let key = apps::key_name(&app.id);
     if app.windows_installer && is_product_code(key) {
@@ -253,14 +290,14 @@ pub fn watch(
     app: InstalledApp,
     mut process: isize,
     notify: impl Fn(UninstallEvent) + Send + 'static,
-    log: impl FnOnce(&InstalledApp, bool) + Send + 'static,
+    log: impl FnOnce(&InstalledApp, bool, Option<&str>) + Send + 'static,
     done: impl FnOnce() + Send + 'static,
 ) {
     let spawned = std::thread::Builder::new().name("winbs-uninstall-watch".into()).spawn(move || {
-        let event = |phase| UninstallEvent { id: app.id.clone(), name: app.name.clone(), phase };
+        let event = |phase| UninstallEvent { id: app.id.clone(), name: app.name.clone(), phase, message: None };
         let removed = watch_loop(|| apps::still_installed(&app.id), || process_exited(&mut process), || notify(event(Phase::Exited)), WATCH_INTERVAL, WATCH_LIMIT);
         tracing::info!(app = %app.name, removed, "uninstall watch finished");
-        log(&app, removed);
+        log(&app, removed, None);
         notify(event(if removed { Phase::Removed } else { Phase::StillInstalled }));
         process_exited(&mut process);
         done();
@@ -270,11 +307,51 @@ pub fn watch(
     }
 }
 
-/// Record an uninstall in the removal log (File > Removal history).
-pub fn log(conn: &rusqlite::Connection, app: &InstalledApp, removed: bool) -> AppResult<()> {
+/// Remove a package in the background and report the outcome like `watch` does. Windows
+/// works in its own time; this returns at once.
+pub fn remove_package(
+    mut app: InstalledApp,
+    full_name: String,
+    notify: impl Fn(UninstallEvent) + Send + 'static,
+    log: impl FnOnce(&InstalledApp, bool, Option<&str>) + Send + 'static,
+    done: impl FnOnce() + Send + 'static,
+) {
+    let spawned = std::thread::Builder::new().name("winbs-package-remove".into()).spawn(move || {
+        // Measured first, so the removal history shows the space it freed.
+        crate::packages::measure(std::slice::from_mut(&mut app), &Default::default());
+        let result = crate::packages::remove(&full_name);
+        let removed = !apps::still_installed(&app.id);
+        let message = match (&result, removed) {
+            (_, true) => None,
+            (Err(e), false) => Some(e.clone()),
+            (Ok(()), false) => Some("Windows finished, but the app is still registered. Restart the PC and check again.".to_string()),
+        };
+        tracing::info!(app = %app.name, removed, error = ?message, "package removal finished");
+        log(&app, removed, message.as_deref());
+        let phase = if removed { Phase::Removed } else { Phase::StillInstalled };
+        notify(UninstallEvent { id: app.id.clone(), name: app.name.clone(), phase, message });
+        done();
+    });
+    if let Err(e) = spawned {
+        tracing::warn!(error = %e, "could not remove the package");
+    }
+}
+
+/// Record an uninstall in the removal log (File > Removal history). `detail` is Windows'
+/// explanation when a package couldn't be removed.
+pub fn log(conn: &rusqlite::Connection, app: &InstalledApp, removed: bool, detail: Option<&str>) -> AppResult<()> {
     let path = app.install_location.clone().unwrap_or_else(|| app.name.clone());
+    let package = app.package_full_name.is_some();
     let (outcome, bytes, message) = if removed {
-        ("removed", app.measured_size.or(app.estimated_size).unwrap_or(0), format!("Uninstalled {} with its own uninstaller.", app.name))
+        let bytes = if package {
+            app.measured_size.unwrap_or(0) + app.data_size.unwrap_or(0)
+        } else {
+            app.measured_size.or(app.estimated_size).unwrap_or(0)
+        };
+        let how = if package { "Windows removed the package and its data for your account" } else { "with its own uninstaller" };
+        ("removed", bytes, if package { format!("Uninstalled {}: {how}.", app.name) } else { format!("Uninstalled {} {how}.", app.name) })
+    } else if let Some(detail) = detail {
+        ("skipped", 0, format!("{} is still installed: {detail}", app.name))
     } else {
         ("skipped", 0, format!("{} is still installed: its uninstaller was cancelled, didn't finish, or needs a restart.", app.name))
     };

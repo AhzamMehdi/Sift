@@ -37,6 +37,8 @@ pub struct AppState {
     pub clean_cancel: Arc<AtomicBool>,
     /// Ids of apps whose uninstall is being watched (`uninstall::watch`).
     pub uninstall_watch: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// Size of each package's files, by package full name (`packages::measure`).
+    pub package_sizes: Arc<Mutex<std::collections::HashMap<String, u64>>>,
 }
 
 impl AppState {
@@ -53,6 +55,7 @@ impl AppState {
             removal_busy: Arc::new(AtomicBool::new(false)),
             clean_cancel: Arc::new(AtomicBool::new(false)),
             uninstall_watch: Arc::new(Mutex::new(std::collections::HashSet::new())),
+            package_sizes: Arc::new(Mutex::new(std::collections::HashMap::new())),
         }
     }
 

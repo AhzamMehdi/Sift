@@ -1,6 +1,6 @@
-//! Installed desktop applications, read from the Uninstall registry keys that
-//! Windows' own "Installed apps" list uses. Read-only; `uninstall` starts an app's own
-//! uninstaller.
+//! Installed apps, as Windows' own "Installed apps" list shows them: desktop apps from the
+//! Uninstall registry keys, and Microsoft Store and other packaged apps from the package
+//! manager (`packages`). Read-only; `uninstall` removes an app when asked.
 
 use serde::Serialize;
 
@@ -11,6 +11,20 @@ use crate::safety::SafetyLevel;
 pub struct AppSafety {
     pub level: SafetyLevel,
     pub reason: String,
+}
+
+/// Where an app came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AppSource {
+    /// A desktop app with its own installer (Uninstall registry keys).
+    Desktop,
+    /// A package from the Microsoft Store.
+    Store,
+    /// A package that is part of Windows.
+    Windows,
+    /// A package installed from outside the Store.
+    Package,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -25,7 +39,8 @@ pub struct InstalledApp {
     pub installed_from_key_time: bool,
     /// Registry EstimatedSize, in bytes.
     pub estimated_size: Option<u64>,
-    /// Size of the install folder in the latest scan that covers it, in bytes.
+    /// Size of the install folder in bytes: for desktop apps, from the latest scan that
+    /// covers it; for packages, measured when the list is read (`packages::measure`).
     pub measured_size: Option<u64>,
     pub measured_entry_id: Option<i64>,
     pub measured_scan_id: Option<i64>,
@@ -35,7 +50,7 @@ pub struct InstalledApp {
     pub windows_installer: bool,
     pub scope: String,
     pub architecture: String,
-    pub registry_key: String,
+    pub registry_key: Option<String>,
     pub display_icon: Option<String>,
     pub help_link: Option<String>,
     pub about_url: Option<String>,
@@ -43,6 +58,13 @@ pub struct InstalledApp {
     /// Why Windows hides it from "Installed apps" (system component, update), if it does.
     pub hidden_reason: Option<String>,
     pub safety: AppSafety,
+    pub source: AppSource,
+    /// Packages only: the package's full and family names.
+    pub package_full_name: Option<String>,
+    pub package_family_name: Option<String>,
+    /// Packages only: the folder holding the current user's data for it, and its size.
+    pub data_location: Option<String>,
+    pub data_size: Option<u64>,
 }
 
 const RUNTIME_PATTERNS: [&str; 14] = [
@@ -94,6 +116,11 @@ const SECURITY_WORDS: [&str; 16] = [
     "endpoint protection",
 ];
 
+/// Antivirus and other security software, by lowercase name and publisher.
+pub fn is_security_software(name: &str, publisher: &str) -> bool {
+    SECURITY_WORDS.iter().any(|w| name.contains(w) || publisher.contains(w.trim()))
+}
+
 pub fn classify(name: &str, publisher: Option<&str>, system_component: bool, no_remove: bool, has_uninstaller: bool) -> AppSafety {
     let n = name.to_lowercase();
     let p = publisher.unwrap_or("").to_lowercase();
@@ -107,7 +134,7 @@ pub fn classify(name: &str, publisher: Option<&str>, system_component: bool, no_
     if n == "microsoft edge" || n.starts_with("microsoft edge webview2") || n == "microsoft edge update" {
         return s(SafetyLevel::Protected, "Part of Windows. Many apps, including WinBS, need it to run.");
     }
-    if SECURITY_WORDS.iter().any(|w| n.contains(w) || p.contains(w.trim())) {
+    if is_security_software(&n, &p) {
         return s(SafetyLevel::Review, "Security software. Make sure other protection is active before removing it.");
     }
     if RUNTIME_PATTERNS.iter().any(|w| n.contains(w)) {
@@ -152,10 +179,14 @@ pub fn key_name(id: &str) -> &str {
     id.splitn(3, '|').nth(2).unwrap_or("")
 }
 
-/// Whether the app with this id is still listed: its Uninstall key exists and has a name.
+/// Whether the app with this id is still listed: its Uninstall key exists and has a name,
+/// or its package is still registered for the current user.
 #[cfg(windows)]
 pub fn still_installed(id: &str) -> bool {
     use crate::winreg::{Hive, Key, View};
+    if crate::packages::full_name(id).is_some() {
+        return crate::packages::still_installed(id);
+    }
     let mut parts = id.splitn(3, '|');
     let (Some(h), Some(v), Some(key)) = (parts.next(), parts.next(), parts.next()) else { return false };
     let hive = if h == "HKLM" { Hive::LocalMachine } else { Hive::CurrentUser };
@@ -168,12 +199,25 @@ pub fn still_installed(_: &str) -> bool {
     false
 }
 
+/// The app with this id, read again from Windows.
 pub fn find(id: &str) -> Option<InstalledApp> {
-    list().into_iter().find(|a| a.id == id)
+    if crate::packages::full_name(id).is_some() {
+        return crate::packages::find(id);
+    }
+    desktop_apps().into_iter().find(|a| a.id == id)
+}
+
+/// Every installed app: desktop apps and packages, by name. Package sizes are not measured
+/// here (`packages::measure`).
+pub fn list() -> Vec<InstalledApp> {
+    let mut apps = desktop_apps();
+    apps.extend(crate::packages::list());
+    apps.sort_by_key(|a| a.name.to_lowercase());
+    apps
 }
 
 #[cfg(windows)]
-pub fn list() -> Vec<InstalledApp> {
+fn desktop_apps() -> Vec<InstalledApp> {
     use crate::winreg::{Hive, Key, View};
 
     let sources = [
@@ -229,28 +273,32 @@ pub fn list() -> Vec<InstalledApp> {
                 windows_installer: k.dword("WindowsInstaller") == Some(1),
                 scope: scope.to_string(),
                 architecture: arch.to_string(),
-                registry_key: format!(
+                registry_key: Some(format!(
                     "{}\\{}{}\\{}",
                     hive.short_name(),
                     if view == View::Wow64_32 { r"SOFTWARE\WOW6432Node" } else { "SOFTWARE" },
                     &UNINSTALL["SOFTWARE".len()..],
                     key_name
-                ),
+                )),
                 display_icon: k.string("DisplayIcon"),
                 help_link: k.string("HelpLink"),
                 about_url: k.string("URLInfoAbout"),
                 comments: k.string("Comments"),
                 hidden_reason,
                 safety,
+                source: AppSource::Desktop,
+                package_full_name: None,
+                package_family_name: None,
+                data_location: None,
+                data_size: None,
             });
         }
     }
-    apps.sort_by_key(|a| a.name.to_lowercase());
     apps
 }
 
 #[cfg(not(windows))]
-pub fn list() -> Vec<InstalledApp> {
+fn desktop_apps() -> Vec<InstalledApp> {
     Vec::new()
 }
 
@@ -281,7 +329,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn lists_apps_on_this_machine() {
-        let apps = list();
+        let apps = desktop_apps();
         assert!(!apps.is_empty());
         assert!(apps.iter().all(|a| !a.name.is_empty()));
         assert!(still_installed(&apps[0].id));

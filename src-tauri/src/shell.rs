@@ -25,6 +25,8 @@ pub enum IconKind {
     File,
     /// An icon location as stored in the registry: `path[,index]`.
     Location,
+    /// A Microsoft Store or other packaged app's logo, by package full name (`value`).
+    Package,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq, Hash)]
@@ -176,6 +178,23 @@ pub fn reveal(path: &str) -> AppResult<()> {
     }
 }
 
+/// Open a folder in File Explorer. For folders whose parent can't be listed, such as an
+/// app package in WindowsApps, where `reveal` would land on an access-denied folder.
+pub fn open_folder(path: &str) -> AppResult<()> {
+    let p = validate_existing_path(path)?;
+    if !p.is_dir() {
+        return Err(AppError::InvalidInput(format!("Not a folder: {path}")));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("explorer.exe").raw_arg(format!("\"{}\"", p.to_string_lossy())).spawn().map_err(AppError::Io)?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    Err(AppError::Internal("not supported".into()))
+}
+
 /// Show the native Windows Properties dialog for a path.
 pub fn properties(path: &str) -> AppResult<()> {
     let p = validate_existing_path(path)?;
@@ -311,6 +330,7 @@ mod win {
     pub fn icon(req: &IconRequest) -> Option<String> {
         let size_flag = if req.large { SHGFI_LARGEICON } else { SHGFI_SMALLICON };
         let hicon: HICON = match req.kind {
+            IconKind::Package => return crate::packages::logo_data_url(&req.value),
             IconKind::Extension => {
                 let name = if req.value.is_empty() { "file".to_string() } else { format!("file.{}", req.value) };
                 file_info(&name, FILE_ATTRIBUTE_NORMAL, SHGFI_ICON | SHGFI_USEFILEATTRIBUTES | size_flag).hIcon

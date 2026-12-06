@@ -11,6 +11,7 @@ mod error;
 mod junk;
 mod launch;
 mod model;
+mod packages;
 mod platform;
 mod removal;
 mod safety;
@@ -106,6 +107,7 @@ pub fn run() {
             cmd_system::get_icons,
             cmd_system::get_type_names,
             cmd_system::reveal_path,
+            cmd_system::open_folder,
             cmd_system::reveal_entry,
             cmd_system::show_properties,
             cmd_system::show_entry_properties,

@@ -39,6 +39,12 @@ pub async fn reveal_path(path: String) -> AppResult<()> {
     blocking(move || shell::reveal(&path)).await
 }
 
+/// Open a folder in File Explorer (the folder itself, not selected in its parent).
+#[tauri::command]
+pub async fn open_folder(path: String) -> AppResult<()> {
+    blocking(move || shell::open_folder(&path)).await
+}
+
 #[tauri::command]
 pub async fn reveal_entry(state: State<'_, AppState>, entry_id: i64) -> AppResult<()> {
     let path = entry_path(&state, entry_id)?;

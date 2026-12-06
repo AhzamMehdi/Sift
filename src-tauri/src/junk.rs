@@ -106,6 +106,12 @@ fn measure_dir(dir: &Path, filter: Option<&dyn Fn(&str) -> bool>, recursive: boo
     (t, root_ok)
 }
 
+/// Bytes of every file under `dir`, without following links; None if `dir` can't be read.
+pub(crate) fn folder_size(dir: &Path) -> Option<u64> {
+    let (t, root_ok) = measure_dir(dir, None, true);
+    root_ok.then_some(t.bytes)
+}
+
 /// One junk location: a folder, optionally limited to top-level files whose lowercase
 /// name passes `filter`.
 pub(crate) struct Spec {

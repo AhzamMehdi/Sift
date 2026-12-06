@@ -119,8 +119,19 @@ const app = (name: string, publisher: string, size: number, level: "safe" | "rev
   uninstallCommand: `"C:\\Program Files\\${name}\\uninstall.exe"`, modifyAvailable: false, windowsInstaller: false, scope: "allUsers",
   architecture: "64-bit", registryKey: "", displayIcon: null, helpLink: null, aboutUrl: null, comments: null, hiddenReason: null,
   safety: level === "safe" ? safe("A standard app with its own uninstaller.") : review("Shared runtime. Other programs may need it."),
+  source: "desktop", packageFullName: null, packageFamilyName: null, dataLocation: null, dataSize: null,
 });
-const apps = [app("Steam", "Valve", 28 * GB), app("Adobe Photoshop", "Adobe", 4.1 * GB), app("Spotify", "Spotify AB", 480 * MB), app("Discord", "Discord Inc.", 390 * MB), app("Visual Studio Code", "Microsoft", 380 * MB), app("Microsoft Visual C++ 2022 Redistributable", "Microsoft", 25 * MB, "review"), app("VORP", "VORP", 120 * MB), app("Zoom", "Zoom Video", 290 * MB)];
+const storeApp = (name: string, publisher: string, files: number, data: number): InstalledApp => {
+  const full = `Contoso.${name.replace(/\W/g, "")}_1.0.0.0_x64__8wekyb3d8bbwe`;
+  return {
+    ...app(name, publisher, 0),
+    id: `MSIX|${full}`, estimatedSize: null, measuredSize: files, installLocation: `C:\\Program Files\\WindowsApps\\${full}`,
+    uninstallCommand: null, scope: "currentUser", architecture: "x64", registryKey: null, source: "store",
+    packageFullName: full, packageFamilyName: full.replace("_1.0.0.0_x64_", ""), dataLocation: `C:\\Users\\Aditya\\AppData\\Local\\Packages\\${name}`, dataSize: data,
+    safety: safe("A Microsoft Store app. Uninstalling it removes it and its data for your account; you can get it again from the Store."),
+  };
+};
+const apps = [app("Steam", "Valve", 28 * GB), app("Adobe Photoshop", "Adobe", 4.1 * GB), app("Spotify", "Spotify AB", 480 * MB), app("Discord", "Discord Inc.", 390 * MB), app("Visual Studio Code", "Microsoft", 380 * MB), app("Microsoft Visual C++ 2022 Redistributable", "Microsoft", 25 * MB, "review"), app("VORP", "VORP", 120 * MB), app("Zoom", "Zoom Video", 290 * MB), storeApp("WhatsApp", "WhatsApp Inc.", 310 * MB, 1.2 * GB), storeApp("Windows Calculator", "Microsoft Corporation", 28 * MB, 2 * MB)];
 
 const start = (name: string, publisher: string, enabled: boolean, level: "safe" | "review" | "protected" = "safe"): StartupItem => ({
   id: name, name, entryName: name, command: `"C:\\Program Files\\${name}\\${name}.exe" --background`, targetPath: null, targetExists: false,
