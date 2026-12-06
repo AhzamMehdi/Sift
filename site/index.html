@@ -34,6 +34,7 @@
     <nav aria-label="Sections">
       <a href="#safety">Safety</a>
       <a href="#tools">Tools</a>
+      <a href="#vorp">VORP</a>
       <a href="#download">Download</a>
     </nav>
   </header>
@@ -118,7 +119,7 @@
     <section id="safety" class="section wrap" aria-labelledby="safety-title">
       <div class="section-head">
         <h2 id="safety-title">WinBS changes nothing unless you ask.</h2>
-        <p>Scanning only reads file information. The one thing WinBS can change is files and folders you pick from a scan and choose to delete, and it checks each of them again before it does.</p>
+        <p>Scanning only reads. WinBS changes something only when you ask: deleting files and folders you pick from a scan, cleaning junk, turning a startup app on or off, or starting an app's own uninstaller. It checks each item again first.</p>
       </div>
 
       <div class="safety">
@@ -128,9 +129,9 @@
             <dt><span class="badge safe"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M5 8.2l2 2 4-4.2" fill="none" class="knock" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Generally safe</span></dt>
             <dd>Known disposable locations, such as temporary files and browser caches.</dd>
             <dt><span class="badge review"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 1.2l7 13H1z" fill="currentColor" stroke="currentColor" stroke-linejoin="round"/><path d="M8 6v3.6" class="knock" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="11.8" r=".9" class="knock-dot"/></svg>Review first</span></dt>
-            <dd>Your own files, and anything WinBS doesn't recognize. Deleting these takes an extra confirmation.</dd>
+            <dd>Your own files, and anything WinBS doesn't recognize. Deleting, cleaning, disabling or uninstalling these takes an extra confirmation.</dd>
             <dt><span class="badge protected"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M5.5 5.5l5 5m0-5l-5 5" class="knock" stroke-width="1.5" stroke-linecap="round"/></svg>Protected</span></dt>
-            <dd>Windows itself, its page file and other system files. WinBS never deletes them.</dd>
+            <dd>Windows itself, its page file, security software and other system components. WinBS never deletes, disables or uninstalls them.</dd>
           </dl>
           <p class="note">Ratings come from fixed rules about known Windows locations. A file's name alone is never trusted.</p>
         </div>
@@ -161,9 +162,9 @@
           <tbody>
             <tr><th scope="row">Drives</th><td>Capacity, free space, apps and junk for each drive</td><td>Scan a drive</td></tr>
             <tr><th scope="row">Disk Analyzer</th><td>Folders as a tree list over a treemap, with a details pane and search</td><td>Open folders, search, delete</td></tr>
-            <tr><th scope="row">Junk Cleaner</th><td>Temporary files, Windows, browser and app caches, thumbnails, logs and the Recycle Bin</td><td>See how much each one holds <span class="later">Cleaning comes later</span></td></tr>
-            <tr><th scope="row">Installed Apps</th><td>Name, publisher, install date, size, version and a safety rating</td><td>Review <span class="later">Uninstalling comes later</span></td></tr>
-            <tr><th scope="row">Startup</th><td>Apps that start with Windows, enabled or disabled as Task Manager shows them</td><td>Review <span class="later">Turning apps off comes later</span></td></tr>
+            <tr><th scope="row">Junk Cleaner</th><td>Temporary files, Windows, browser and app caches, thumbnails, logs and the Recycle Bin</td><td>Clean the ones you pick, after a list of exactly what goes</td></tr>
+            <tr><th scope="row">Installed Apps</th><td>Name, publisher, install date, size, version and a safety rating</td><td>Uninstall with the app's own uninstaller</td></tr>
+            <tr><th scope="row">Startup</th><td>Apps that start with Windows, enabled or disabled as Task Manager shows them</td><td>Enable or disable, the same way Task Manager does</td></tr>
             <tr><th scope="row">Large Files</th><td>The biggest files in a scan, by size and type</td><td>Delete</td></tr>
             <tr><th scope="row">Duplicates</th><td>Files of the same size, compared byte for byte when you ask</td><td>Verify, delete</td></tr>
             <tr><th scope="row">Empty Folders</th><td>Folders with no files anywhere inside</td><td>Delete</td></tr>
@@ -177,7 +178,7 @@
       <div class="native">
         <div class="section-head">
           <h2 id="native-title">Built like the rest of Windows.</h2>
-          <p>WinBS follows Microsoft's desktop guidelines: a native title bar, a menu bar you open with Alt, a toolbar, tabs like Task Manager's and a status bar. It follows your light or dark theme, can use your accent color, and shows sizes in binary or decimal units.</p>
+          <p>WinBS is laid out like a classic Windows app, in VORP's look: a native title bar, a menu bar you open with Alt, a toolbar, tabs and a status bar. It follows your light or dark theme, can use your accent color, and shows sizes in binary or decimal units.</p>
         </div>
         <table class="keys">
           <caption>Some of the keyboard shortcuts</caption>
@@ -192,6 +193,37 @@
             <tr><th scope="row"><kbd>Alt</kbd>+<kbd>Enter</kbd></th><td>Properties of the selected item</td></tr>
           </tbody>
         </table>
+      </div>
+    </section>
+
+    <section id="vorp" class="section wrap" aria-labelledby="vorp-title">
+      <div class="section-head">
+        <h2 id="vorp-title">Part of the VORP family.</h2>
+        <p>WinBS works with the same VORP account as VORP's file-sharing app. Signing in is optional: everything on this page works without an account. Sign in to get new versions of WinBS inside the app.</p>
+      </div>
+
+      <div class="vorp">
+        <div>
+          <h3>Signing in</h3>
+          <ol class="steps">
+            <li><strong>Choose File &gt; Sign in to VORP.</strong> Use your password, with the two-step code if you've turned it on, or ask for a one-time code by email.</li>
+            <li><strong>WinBS keeps you signed in.</strong> Your session is stored encrypted for your Windows account on this PC. File &gt; Sign out of VORP removes it.</li>
+            <li><strong>Updates come to you.</strong> While you're signed in, WinBS looks for a new version when it starts and when you choose Help &gt; Check for updates. Each update is verified before it installs, and you choose when to restart.</li>
+          </ol>
+          <p class="note">No VORP account? <a href="https://vorpit.com">Get VORP free at vorpit.com</a>. Without one, download new versions of WinBS from this page.</p>
+        </div>
+
+        <div>
+          <h3>What VORP sees</h3>
+          <dl class="reqs">
+            <dt>Signed out</dt>
+            <dd>Nothing. WinBS makes no network connections of its own.</dd>
+            <dt>Signed in</dt>
+            <dd>Your sign-in, and after each completed scan a short summary: the WinBS version, how many scans you've kept, the total size of the drives and folders you've scanned, and when the last scan finished.</dd>
+            <dt>Never</dt>
+            <dd>File names, folder names, paths or anything else from inside a scan. Scans stay in a database on your PC.</dd>
+          </dl>
+        </div>
       </div>
     </section>
 
@@ -214,7 +246,7 @@
             <dt>WebView2</dt>
             <dd>Windows 11 includes it. On Windows 10, the installer downloads it if it's missing.</dd>
             <dt>Administrator rights</dt>
-            <dd>Not needed. To count folders Windows protects, choose File &gt; Restart as administrator.</dd>
+            <dd>Not needed for most things. Choose File &gt; Restart as administrator to count folders Windows protects, clean Windows' own caches, or change startup apps that start for every user.</dd>
           </dl>
 
           <div class="smartscreen">
@@ -225,11 +257,15 @@
           <div class="faq">
             <details>
               <summary>Does WinBS send anything over the internet?</summary>
-              <p>No. WinBS has no account and makes no network connections of its own. Scans are saved in a database on your PC, and you can clear them from File &gt; Clear scan history.</p>
+              <p>Only if you sign in to VORP. Signed out, WinBS makes no network connections of its own. Signed in, it talks to VORP for your sign-in, a short usage summary and updates; <a href="#vorp">see exactly what VORP sees</a>. Scans are saved in a database on your PC, and you can clear them from File &gt; Clear scan history.</p>
+            </details>
+            <details>
+              <summary>Do I need a VORP account?</summary>
+              <p>No. Every tool works without one. A VORP account only adds updates inside the app; without it, download new versions from this page.</p>
             </details>
             <details>
               <summary>What isn't finished yet?</summary>
-              <p>Cleaning junk, uninstalling apps and turning startup apps off are shown but not available yet. Microsoft Store apps, scheduled tasks and services aren't listed yet.</p>
+              <p>Microsoft Store apps, scheduled tasks and services aren't listed yet.</p>
             </details>
             <details>
               <summary>Why do some protected folders show as unreadable?</summary>
@@ -247,6 +283,7 @@
       <span data-version>WinBS</span>
       <span><a href="https://github.com/AhzamMehdi/WinBS/releases">Release notes</a></span>
       <span><a href="https://github.com/AhzamMehdi/WinBS">Source on GitHub</a></span>
+      <span><a href="https://vorpit.com">Part of VORP</a></span>
       <span class="end">For Windows 10 and 11</span>
     </div>
   </footer>

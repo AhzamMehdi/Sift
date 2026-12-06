@@ -864,11 +864,6 @@ h3 {
 .listview tbody tr:hover > * {
   background: var(--row-hover);
 }
-.later {
-  display: block;
-  color: var(--text-3-page);
-  font-size: 14px;
-}
 @media (max-width: 640px) {
   /* One tab per block: name, what it shows, then what you can do. */
   .listview table,
@@ -952,6 +947,41 @@ kbd {
   color: var(--text);
   font: 13px/20px var(--small);
   text-align: center;
+}
+
+/* VORP */
+
+.vorp {
+  display: grid;
+  gap: 56px;
+}
+@media (min-width: 920px) {
+  .vorp {
+    grid-template-columns: 7fr 5fr;
+    gap: 72px;
+  }
+}
+.vorp .reqs {
+  margin-top: 20px;
+}
+.vorp .note {
+  margin-top: 20px;
+  padding-top: 0;
+  border-top: 0;
+}
+.vorp .reqs dt {
+  white-space: nowrap;
+}
+.vorp .reqs dd:last-child {
+  border-bottom: 1px solid var(--rule);
+}
+@media (min-width: 561px) {
+  .vorp .reqs {
+    grid-template-columns: minmax(0, 120px) minmax(0, 1fr);
+  }
+  .vorp .reqs dt:nth-last-child(2) {
+    border-bottom: 1px solid var(--rule);
+  }
 }
 
 /* Download */
