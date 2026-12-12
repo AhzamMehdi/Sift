@@ -134,6 +134,7 @@ body {
   background: var(--control-hover);
 }
 .tab[aria-selected="true"] {
+  height: 32px; /* index.css makes the selected Win32 tab 26px */
   background: var(--tab-on-bg);
   color: var(--tab-on-fg);
   border-color: var(--tab-on-bg);
