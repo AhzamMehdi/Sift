@@ -1,5 +1,5 @@
 //! Junk cleaning: deletes the files inside the locations `junk` measures, and empties the
-//! Recycle Bin. With `removal`, the only code in WinBS that deletes files.
+//! Recycle Bin. With `removal`, the only code in Sift that deletes files.
 //!
 //! The UI names categories and nothing else; the locations are derived again here from the
 //! list `junk::measure` uses, and each is rated again by the safety rules.

@@ -240,7 +240,7 @@ fn something_already_gone_is_cleared_from_the_scan() {
     assert_eq!(plan(&conn, &[a.id], &rated(SafetyLevel::Safe)).unwrap().items[0].verdict, Verdict::Gone);
     let report = execute(&mut conn, &[a.id], false, &rated(SafetyLevel::Safe), &Permanent).unwrap();
     assert_eq!(report.results[0].outcome, Outcome::Removed);
-    assert_eq!(report.bytes_freed, 0, "nothing was freed by WinBS");
+    assert_eq!(report.bytes_freed, 0, "nothing was freed by Sift");
     assert!(db::get_entry(&conn, a.id).is_err());
     assert_consistent(&conn, &scan);
 }
@@ -274,8 +274,8 @@ fn a_remover_that_fails_leaves_the_scan_untouched() {
 #[ignore = "moves a small test file to this PC's Recycle Bin"]
 fn recycle_bin_moves_a_file() {
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("winbs-recycle-test.txt");
-    fs::write(&file, b"WinBS removal test. Safe to delete.").unwrap();
+    let file = dir.path().join("sift-recycle-test.txt");
+    fs::write(&file, b"Sift removal test. Safe to delete.").unwrap();
     let target = file.clone();
     let result = with_sta(move || RecycleBin { owner: 0 }.remove(&target, false)).unwrap();
     assert_eq!(result, Ok(()));

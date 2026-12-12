@@ -96,7 +96,7 @@ export function deleteItems(entry: Entry): MenuItem[] {
     entry.parentId == null
       ? "This is the scanned folder itself. Remove items inside it instead."
       : entry.kind === "link"
-        ? "Links and junctions take no space, so WinBS does not remove them."
+        ? "Links and junctions take no space, so Sift does not remove them."
         : undefined;
   return [
     { label: "&Delete…", shortcut: "Del", disabled: !!why, title: why, onClick: () => requestRemoval([entry.id], "recycle") },

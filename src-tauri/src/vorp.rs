@@ -1,6 +1,6 @@
 //! VORP account sign-in.
 //!
-//! WinBS signs in with a VORP account (the same accounts as the VORP file-sharing app).
+//! Sift signs in with a VORP account (the same accounts as the VORP file-sharing app).
 //! All network calls happen here, in Rust; the UI's CSP still allows IPC only.
 //!
 //! What leaves the PC: the sign-in itself, and a small usage summary (app version,
@@ -24,7 +24,7 @@ use crate::error::{AppError, AppResult};
 const DEFAULT_API: &str = "https://projectvorp.com/api";
 
 fn api_base() -> String {
-    std::env::var("WINBS_VORP_API").unwrap_or_else(|_| DEFAULT_API.to_string())
+    std::env::var("SIFT_VORP_API").unwrap_or_else(|_| DEFAULT_API.to_string())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -113,7 +113,7 @@ impl From<Failure> for AppError {
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(20))
-        .user_agent(concat!("WinBS/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Sift/", env!("CARGO_PKG_VERSION")))
         .build()
 }
 
@@ -163,7 +163,7 @@ fn finish_sign_in(vorp: &VorpState, v: Value) -> AppResult<SignInOutcome> {
 // ---------------------------------------------------------------- commands
 
 /// The signed-in user, or None. Checks the saved session with VORP; if VORP can't be
-/// reached the saved session is trusted, so WinBS still opens offline.
+/// reached the saved session is trusted, so Sift still opens offline.
 #[tauri::command]
 pub async fn vorp_session(vorp: State<'_, VorpState>) -> AppResult<Option<VorpUser>> {
     let Some(session) = vorp.get() else { return Ok(None) };

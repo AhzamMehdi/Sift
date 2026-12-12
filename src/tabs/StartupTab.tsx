@@ -18,7 +18,7 @@ const status = (i: StartupItem) => (i.enabled == null ? "Runs once" : i.enabled 
 /** Why Enable/Disable can't be used on this app, if it can't. */
 function cantToggle(i: StartupItem): string | null {
   if (i.enabled == null) return "Run-once entries start only once, at the next sign-in, and can't be enabled or disabled.";
-  if (i.enabled && i.safety.level === "protected") return `WinBS doesn't disable this app. ${i.safety.reason}`;
+  if (i.enabled && i.safety.level === "protected") return `Sift doesn't disable this app. ${i.safety.reason}`;
   return null;
 }
 
@@ -49,8 +49,8 @@ export function StartupTab() {
   }, [startup.data, startup.loading]);
   useEffect(() => {
     const onRefresh = () => void loadStartup();
-    window.addEventListener("winbs:refresh", onRefresh);
-    return () => window.removeEventListener("winbs:refresh", onRefresh);
+    window.addEventListener("sift:refresh", onRefresh);
+    return () => window.removeEventListener("sift:refresh", onRefresh);
   }, []);
 
   const rows = useMemo(() => {
@@ -261,7 +261,7 @@ function AdminDialog({ item, onClose }: { item: StartupItem; onClose: () => void
       <div className="flex gap-[11px]">
         <Glyph g={G.admin} size={28} style={{ color: "var(--text-2)" }} />
         <div>
-          <b>{item.name}</b> starts for all users, so Windows only lets an administrator {item.enabled ? "disable" : "enable"} it. Restart WinBS as administrator, then try again.
+          <b>{item.name}</b> starts for all users, so Windows only lets an administrator {item.enabled ? "disable" : "enable"} it. Restart Sift as administrator, then try again.
         </div>
       </div>
     </Dialog>

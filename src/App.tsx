@@ -1,4 +1,4 @@
-// WinBS main window: menu bar, the current tab's toolbar, Task Manager-style tabs,
+// Sift main window: menu bar, the current tab's toolbar, Task Manager-style tabs,
 // the tab page and a status bar.
 
 import { memo, useEffect, useMemo, useState, type ComponentType } from "react";
@@ -61,7 +61,7 @@ const PageHost = memo(function PageHost({ tab }: { tab: TabId }) {
 });
 
 function refreshCurrent() {
-  window.dispatchEvent(new Event("winbs:refresh"));
+  window.dispatchEvent(new Event("sift:refresh"));
 }
 
 function focusSearch() {
@@ -178,7 +178,7 @@ function useMenus(): TopMenu[] {
           { label: "&Keyboard shortcuts", onClick: () => setState({ dialog: "shortcuts" }) },
           { label: "Check for &updates…", onClick: () => void checkForUpdates(true) },
           { separator: true },
-          { label: "&About WinBS", onClick: () => setState({ dialog: "about" }) },
+          { label: "&About Sift", onClick: () => setState({ dialog: "about" }) },
         ],
       },
     ];
@@ -293,7 +293,7 @@ function MainWindow() {
         <div className="tabstrip" role="tablist" aria-label="Sections">
           <span className="brand">
             <Face seed="winbs" size={26} bob={false} />
-            WinBS
+            Sift
           </span>
           {TABS.map((t) => (
             <button key={t.id} type="button" role="tab" className="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
@@ -303,7 +303,7 @@ function MainWindow() {
         </div>
         {update && (
           <InfoBar kind="info">
-            <span className="mr-2">WinBS {update.version} is ready.</span>
+            <span className="mr-2">Sift {update.version} is ready.</span>
             <button type="button" className="btn small" disabled={update.installing} onClick={() => void installUpdate()}>
               {update.installing ? "Installing…" : "Install and restart"}
             </button>

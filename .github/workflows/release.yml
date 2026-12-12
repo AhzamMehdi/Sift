@@ -78,7 +78,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ env.TAG }}
-          releaseName: WinBS ${{ env.TAG }}
+          releaseName: Sift ${{ env.TAG }}
           releaseDraft: true
           # 0.x versions and tags like v1.0.0-beta.1 are marked as pre-releases.
           prerelease: ${{ startsWith(env.TAG, 'v0.') || contains(env.TAG, '-') }}
@@ -87,9 +87,9 @@ jobs:
           # its signing key (TAURI_SIGNING_PRIVATE_KEY secret) are added.
           uploadUpdaterJson: false
           releaseBody: |
-            Windows 10/11 installer: download `WinBS_*_x64-setup.exe` below.
+            Windows 10/11 installer: download `Sift_*_x64-setup.exe` below.
 
-            WinBS changes nothing unless you ask. It deletes only the files and folders you
+            Sift changes nothing unless you ask. It deletes only the files and folders you
             choose, checks each one again first, never removes Protected items, and uses
             the Recycle Bin by default.
 

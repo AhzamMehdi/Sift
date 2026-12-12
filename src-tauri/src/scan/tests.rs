@@ -296,7 +296,7 @@ fn ancestors_rebuild_full_path() {
 fn normalize_root_rejects_bad_input() {
     assert!(normalize_root("").is_err());
     assert!(normalize_root("relative\\path").is_err());
-    assert!(normalize_root("Z:\\definitely\\not\\here\\winbs").is_err());
+    assert!(normalize_root("Z:\\definitely\\not\\here\\sift").is_err());
     let env = env();
     let file = env.root.join("f.txt");
     write(&file, 1);
@@ -312,12 +312,12 @@ fn verbatim_prefix_is_stripped() {
 }
 
 /// Manual smoke test against a real path:
-/// `WINBS_SCAN_PATH=C:\some\dir cargo test --release real_path_smoke -- --ignored --nocapture`
+/// `SIFT_SCAN_PATH=C:\some\dir cargo test --release real_path_smoke -- --ignored --nocapture`
 #[test]
 #[ignore]
 fn real_path_smoke() {
-    let Ok(path) = std::env::var("WINBS_SCAN_PATH") else {
-        eprintln!("WINBS_SCAN_PATH not set; skipping");
+    let Ok(path) = std::env::var("SIFT_SCAN_PATH") else {
+        eprintln!("SIFT_SCAN_PATH not set; skipping");
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -361,13 +361,13 @@ fn real_path_smoke() {
     assert_eq!(shown, tree.entry.size);
 }
 
-/// Opt-in real-world check: `WINBS_SCAN_PATH=D:\some\dir cargo test real_directory -- --ignored --nocapture`.
+/// Opt-in real-world check: `SIFT_SCAN_PATH=D:\some\dir cargo test real_directory -- --ignored --nocapture`.
 /// Verifies the size invariant on real data and reports throughput. Read-only.
 #[test]
 #[ignore]
 fn real_directory_scan() {
-    let Ok(path) = std::env::var("WINBS_SCAN_PATH") else {
-        eprintln!("WINBS_SCAN_PATH not set; skipping");
+    let Ok(path) = std::env::var("SIFT_SCAN_PATH") else {
+        eprintln!("SIFT_SCAN_PATH not set; skipping");
         return;
     };
     let dir = tempfile::tempdir().unwrap();

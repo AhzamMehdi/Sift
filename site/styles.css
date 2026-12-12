@@ -1,5 +1,5 @@
 /*
-  WinBS website.
+  Sift website.
   The page is set in Segoe UI Variable, on Windows 11 Mica grey, and the only strong colour
   is the treemap's file-type palette. Everything inside .win copies the app's own tokens
   and metrics (src/index.css with src/vorp-theme.css over it) so the example window looks
@@ -513,7 +513,7 @@ p {
   color: var(--text-3);
 }
 
-/* Tab strip: the WinBS face, then pill tabs */
+/* Tab strip: the Sift face, then pill tabs */
 .win-tabs {
   display: flex;
   align-items: center;

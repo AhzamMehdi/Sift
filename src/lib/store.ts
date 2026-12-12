@@ -61,7 +61,7 @@ const DEFAULTS: Settings = {
 
 function loadSettings(): Settings {
   try {
-    const raw = localStorage.getItem("winbs.settings");
+    const raw = localStorage.getItem("sift.settings");
     if (raw) return { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) };
   } catch {
     /* storage unavailable or corrupt: use defaults */
@@ -84,7 +84,7 @@ export interface Loadable<T> {
   error: string | null;
 }
 
-/** Optional VORP sign-in. WinBS works the same either way. */
+/** Optional VORP sign-in. Sift works the same either way. */
 export type Account = { status: "checking" } | { status: "signedOut" } | { status: "signedIn"; user: VorpUser };
 
 export interface AppState {
@@ -114,11 +114,11 @@ export interface AppState {
   contextMenu: { x: number; y: number; items: MenuItem[] } | null;
   /** The item selected in the current tab, for Edit and Tools menu commands. */
   selection: Selection | null;
-  /** A newer WinBS found by the (signed-in only) update check. */
+  /** A newer Sift found by the (signed-in only) update check. */
   update: { version: string; notes: string; installing: boolean } | null;
   /** Entries the Delete dialog is asking about. */
   removal: { entryIds: number[]; mode: RemovalMode } | null;
-  /** Apps whose uninstaller WinBS started and is still watching. */
+  /** Apps whose uninstaller Sift started and is still watching. */
   uninstalling: string[];
 }
 
@@ -209,7 +209,7 @@ export function notify(kind: "error" | "info", text: string) {
 export function updateSettings(patch: Partial<Settings>) {
   const settings = { ...state.settings, ...patch };
   try {
-    localStorage.setItem("winbs.settings", JSON.stringify(settings));
+    localStorage.setItem("sift.settings", JSON.stringify(settings));
   } catch {
     /* not persisted; still applied for this session */
   }
@@ -302,8 +302,8 @@ export async function uninstallApp(app: InstalledApp, acknowledgeReview = false)
     notify(
       "info",
       started.package
-        ? `Windows is removing ${started.name}. WinBS updates the list when it's done.`
-        : `${started.name}'s uninstaller is running. Follow its steps; WinBS updates the list when it's done.`,
+        ? `Windows is removing ${started.name}. Sift updates the list when it's done.`
+        : `${started.name}'s uninstaller is running. Follow its steps; Sift updates the list when it's done.`,
     );
     return true;
   } catch (e) {
@@ -330,7 +330,7 @@ function listenForUninstalls() {
   });
 }
 
-/** Turn a startup app on or off. Returns false (and shows why) if Windows or WinBS refused. */
+/** Turn a startup app on or off. Returns false (and shows why) if Windows or Sift refused. */
 export async function setStartupEnabled(item: StartupItem, enabled: boolean, acknowledgeReview = false) {
   try {
     const updated = await api.setStartupEnabled(item.id, enabled, acknowledgeReview);
@@ -375,7 +375,7 @@ export async function checkForUpdates(manual: boolean) {
   try {
     const u = await api.checkUpdate();
     if (u) setState({ update: { ...u, installing: false } });
-    else if (manual) notify("info", "WinBS is up to date.");
+    else if (manual) notify("info", "Sift is up to date.");
   } catch (e) {
     if (manual) notify("error", errorMessage(e));
   }
@@ -385,7 +385,7 @@ export async function installUpdate() {
   if (!state.update) return;
   setState({ update: { ...state.update, installing: true } });
   try {
-    await api.installUpdate(); // restarts WinBS when done
+    await api.installUpdate(); // restarts Sift when done
   } catch (e) {
     setState({ update: { ...state.update, installing: false } });
     notify("error", errorMessage(e));
@@ -431,7 +431,7 @@ export async function initApp() {
 
 // ---------------------------------------------------------------- scanning
 
-/** "Scan with WinBS" from File Explorer's right-click menu (src-tauri/src/launch.rs). */
+/** "Scan with Sift" from File Explorer's right-click menu (src-tauri/src/launch.rs). */
 function scanFromExplorer(path: string) {
   setTab("analyzer");
   if (state.runningScanId != null) {
@@ -443,7 +443,7 @@ function scanFromExplorer(path: string) {
 
 let explorerListening = false;
 
-/** Later "Scan with WinBS" clicks while WinBS is open arrive as an event. */
+/** Later "Scan with Sift" clicks while Sift is open arrive as an event. */
 function listenForExplorerScans() {
   if (explorerListening) return;
   explorerListening = true;
@@ -555,7 +555,7 @@ export async function copyText(text: string) {
 export async function restartAsAdmin() {
   try {
     const restarted = await api.restartAsAdmin();
-    if (!restarted) notify("info", "WinBS is still running without administrator rights because the request was declined.");
+    if (!restarted) notify("info", "Sift is still running without administrator rights because the request was declined.");
   } catch (e) {
     notify("error", errorMessage(e));
   }

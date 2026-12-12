@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
-  WinBS: modern Win32 look.
+  Sift: modern Win32 look.
   Metrics follow the Windows desktop guidelines: Segoe UI 9pt (12px), 23px push buttons and
   edit fields, 22px list items, 11px dialog margins, 7px between related controls.
   Native elements are used where Windows draws them itself (select, checkbox, progress,

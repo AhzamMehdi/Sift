@@ -89,7 +89,7 @@ function OptionsDialog() {
             <fieldset className="group">
               <legend>Startup</legend>
               <label className="flex items-center gap-[7px]">
-                Open WinBS on
+                Open Sift on
                 <select className="combo" value={draft.startTab} onChange={(e) => set({ startTab: e.target.value as Settings["startTab"] })}>
                   {TABS.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -193,7 +193,7 @@ function SafetyPage({ draft, set }: { draft: Settings; set: (p: Partial<Settings
       <fieldset className="group">
         <legend>Safety guidance</legend>
         <div style={{ color: "var(--text-2)" }}>
-          WinBS rates items with fixed rules about known Windows locations. Names alone are never trusted, and anything unrecognized is marked Review first. The
+          Sift rates items with fixed rules about known Windows locations. Names alone are never trusted, and anything unrecognized is marked Review first. The
           ratings are guidance, not a guarantee.
         </div>
         <div className="mt-[7px] max-h-[110px] overflow-y-auto border p-[5px]" style={{ borderColor: "var(--line)" }}>
@@ -213,7 +213,7 @@ function SafetyPage({ draft, set }: { draft: Settings; set: (p: Partial<Settings
       </fieldset>
       <fieldset className="group">
         <legend>Privacy</legend>
-        <div>Scan results stay on this PC. WinBS does not connect to the internet.</div>
+        <div>Scan results stay on this PC. Sift does not connect to the internet.</div>
         <PropRow label="Scan database">
           {details ? `${details.databasePath} (${formatBytes(details.databaseBytes)})` : ""}
         </PropRow>
@@ -232,8 +232,8 @@ function SafetyPage({ draft, set }: { draft: Settings; set: (p: Partial<Settings
           <Glyph g={G.admin} size={14} />
           <span className="flex-1">
             {details?.elevated
-              ? "WinBS is running as administrator and can read protected folders."
-              : "WinBS is running as a standard user. Some protected folders cannot be read."}
+              ? "Sift is running as administrator and can read protected folders."
+              : "Sift is running as a standard user. Some protected folders cannot be read."}
           </span>
           {details && !details.elevated && (
             <button type="button" className="btn" onClick={() => void restartAsAdmin()}>
@@ -250,7 +250,7 @@ function AboutDialog() {
   const d = useSystemDetails();
   return (
     <Dialog
-      title="About WinBS"
+      title="About Sift"
       onClose={close}
       width={440}
       buttons={
@@ -268,10 +268,10 @@ function AboutDialog() {
           alt=""
         />
         <div>
-          <div className="text-[14px] font-semibold">WinBS</div>
+          <div className="text-[14px] font-semibold">Sift</div>
           <div>Version {d?.version ?? ""}</div>
           <div className="mt-[7px]" style={{ color: "var(--text-2)" }}>
-            Shows what is using your storage and which of it is safe to deal with. WinBS deletes only what you choose, checks each item again first, and never removes or disables Protected items. Files you delete go to the Recycle Bin unless you ask otherwise; junk you clean is deleted permanently.
+            Shows what is using your storage and which of it is safe to deal with. Sift deletes only what you choose, checks each item again first, and never removes or disables Protected items. Files you delete go to the Recycle Bin unless you ask otherwise; junk you clean is deleted permanently.
           </div>
         </div>
       </div>
@@ -360,9 +360,9 @@ function ClearHistoryDialog() {
       <div className="flex gap-[11px]">
         <Glyph g={G.warning} size={28} style={{ color: "var(--review)" }} />
         <div>
-          Remove all saved scan results from WinBS? You will need to scan again to use Disk Analyzer and the scan-based tools.
+          Remove all saved scan results from Sift? You will need to scan again to use Disk Analyzer and the scan-based tools.
           <div className="mt-[7px]" style={{ color: "var(--text-2)" }}>
-            This deletes only WinBS's own database records. Your files are not affected.
+            This deletes only Sift's own database records. Your files are not affected.
           </div>
         </div>
       </div>
@@ -392,7 +392,7 @@ function reportSummary(r: RemovalReport) {
   return notDone ? `${head} ${formatCount(notDone)} not removed.` : head;
 }
 
-/** Delete: shows what WinBS would do with the request, item by item, then does it. */
+/** Delete: shows what Sift would do with the request, item by item, then does it. */
 function RemoveDialog() {
   const request = useApp((s) => s.removal);
   const [plan, setPlan] = useState<RemovalPlan | null>(null);
@@ -534,7 +534,7 @@ function RemoveDialog() {
           )}
 
           <div style={{ color: "var(--text-2)" }}>
-            Just before removing, WinBS checks each item again and skips anything that changed since the scan.
+            Just before removing, Sift checks each item again and skips anything that changed since the scan.
             {blocked.length > 0 && ` ${formatCount(blocked.length)} of the selected items will be left alone.`}
           </div>
         </div>
@@ -636,10 +636,10 @@ function RemovalLogDialog() {
       }
     >
       <div className="mb-[7px]" style={{ color: "var(--text-2)" }}>
-        Everything WinBS has removed or tried to remove, newest first. Items moved to the Recycle Bin can be restored from there.
+        Everything Sift has removed or tried to remove, newest first. Items moved to the Recycle Bin can be restored from there.
       </div>
       {error && <div style={{ color: "var(--protected)" }}>{error}</div>}
-      {log && log.length === 0 && <div>WinBS hasn't removed anything yet.</div>}
+      {log && log.length === 0 && <div>Sift hasn't removed anything yet.</div>}
       {log && log.length > 0 && (
         <div className="max-h-[340px] overflow-y-auto border" style={{ borderColor: "var(--line)" }}>
           {log.map((l, i) => (

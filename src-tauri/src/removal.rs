@@ -1,4 +1,4 @@
-//! Safe removal: the only code in WinBS that changes the user's files.
+//! Safe removal: the only code in Sift that changes the user's files.
 //!
 //! The UI sends entry ids and nothing else; every request is planned again here from the
 //! scan database. An item is removed only when all of these hold:
@@ -32,7 +32,7 @@ use crate::scan::walker::timestamps;
 pub const MAX_ITEMS: usize = 10_000;
 
 const CHANGED: &str = "Changed since the scan. Rescan, then try again.";
-const UNREADABLE: &str = "WinBS could not read all of it. Restart as administrator, rescan, then try again.";
+const UNREADABLE: &str = "Sift could not read all of it. Restart as administrator, rescan, then try again.";
 
 /// Path rules used to rate an entry; `safety::classify` in the app, a stub in tests.
 pub type Classifier = dyn Fn(&str, EntryKind, u32) -> Safety;
@@ -208,7 +208,7 @@ impl Remover for RecycleBin {
 pub fn with_sta<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> AppResult<T> {
     use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
     std::thread::Builder::new()
-        .name("winbs-removal".into())
+        .name("sift-removal".into())
         .spawn(move || {
             // SAFETY: balanced with CoUninitialize below on this same thread.
             let hr = unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) };
@@ -307,7 +307,7 @@ fn judge(ctx: &Context, e: &EntryDto, path: &Path, safety: &Safety, deep: bool) 
         return blocked("This is the scanned folder itself. Remove items inside it instead.");
     }
     if e.kind == EntryKind::Link {
-        return blocked("Links and junctions take no space, so WinBS does not remove them.");
+        return blocked("Links and junctions take no space, so Sift does not remove them.");
     }
     if safety.level == SafetyLevel::Protected {
         return blocked(safety.reason);

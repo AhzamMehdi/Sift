@@ -368,7 +368,7 @@ pub fn set_enabled(id: &str, enabled: bool, acknowledge_review: bool) -> AppResu
     if !enabled {
         match item.safety.level {
             SafetyLevel::Protected => {
-                return Err(AppError::InvalidInput(format!("WinBS doesn't disable this app. {}", item.safety.reason)));
+                return Err(AppError::InvalidInput(format!("Sift doesn't disable this app. {}", item.safety.reason)));
             }
             SafetyLevel::Review if !acknowledge_review => {
                 return Err(AppError::InvalidInput("Confirm that you've checked this app before disabling it.".into()));

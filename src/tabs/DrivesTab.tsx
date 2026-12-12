@@ -39,8 +39,8 @@ export function DrivesTab() {
   }, []);
   useEffect(() => {
     const onRefresh = () => void refreshDrives();
-    window.addEventListener("winbs:refresh", onRefresh);
-    return () => window.removeEventListener("winbs:refresh", onRefresh);
+    window.addEventListener("sift:refresh", onRefresh);
+    return () => window.removeEventListener("sift:refresh", onRefresh);
   }, []);
 
   const list = drives ?? [];

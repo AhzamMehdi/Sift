@@ -1,4 +1,4 @@
-// Optional "Sign in to VORP" dialog (File menu). WinBS works without an account; signing
+// Optional "Sign in to VORP" dialog (File menu). Sift works without an account; signing
 // in only links it to VORP. Password sign-in with the 2FA step, or a one-time code sent by
 // email. All requests go through Rust.
 
@@ -82,7 +82,7 @@ export function SignInDialog() {
                 ? "Enter the 6-digit code from your authenticator app, or one of your backup codes."
                 : step.kind === "code"
                   ? info
-                  : "Optional. Link WinBS to your VORP account. Your scans stay on this PC; WinBS only tells VORP how much it has scanned."}
+                  : "Optional. Link Sift to your VORP account. Your scans stay on this PC; Sift only tells VORP how much it has scanned."}
             </div>
           </div>
 

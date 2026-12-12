@@ -130,7 +130,7 @@ pub async fn start_scan(
     let db_path = state.db_path.clone();
     let active = state.active.clone();
     std::thread::Builder::new()
-        .name(format!("winbs-scan-job-{scan_id}"))
+        .name(format!("sift-scan-job-{scan_id}"))
         .spawn(move || {
             let progress_channel = on_event.clone();
             let latest_for_cb = latest.clone();

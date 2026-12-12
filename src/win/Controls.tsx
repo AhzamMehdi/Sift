@@ -175,7 +175,7 @@ export function PropRow({ label, children }: { label: string; children: ReactNod
   );
 }
 
-/** The WinBS icon at `size` CSS px, from the pixel-fitted PNGs in public/ for each display scale. */
+/** The Sift icon at `size` CSS px, from the pixel-fitted PNGs in public/ for each display scale. */
 export function AppLogo({ size, className }: { size: 48 | 64; className?: string }) {
   const src = (scale: number) => `/icon-${Math.round(size * scale)}.png`;
   return (

@@ -60,7 +60,7 @@ type Show = "all" | "desktop" | "packages";
 
 /** Why Uninstall can't be used on this app, if it can't. */
 function cantUninstall(a: InstalledApp): string | null {
-  if (a.safety.level === "protected") return `WinBS doesn't uninstall this app. ${a.safety.reason}`;
+  if (a.safety.level === "protected") return `Sift doesn't uninstall this app. ${a.safety.reason}`;
   if (isPackage(a)) return null;
   if (!a.uninstallCommand && !a.windowsInstaller) return "No uninstaller is registered for this app, so it can't be uninstalled cleanly.";
   return null;
@@ -83,8 +83,8 @@ export function AppsTab() {
   }, [apps.data, apps.loading]);
   useEffect(() => {
     const onRefresh = () => void loadApps();
-    window.addEventListener("winbs:refresh", onRefresh);
-    return () => window.removeEventListener("winbs:refresh", onRefresh);
+    window.addEventListener("sift:refresh", onRefresh);
+    return () => window.removeEventListener("sift:refresh", onRefresh);
   }, []);
 
   const shown = (a: InstalledApp) => show === "all" || (show === "packages") === isPackage(a);
@@ -390,7 +390,7 @@ function UninstallDialog({ app: a, onClose }: { app: InstalledApp; onClose: () =
               </>
             ) : (
               <>
-                WinBS starts the app's own {a.windowsInstaller ? "Windows Installer uninstall" : "uninstaller"}. Follow its steps to finish, or cancel there.
+                Sift starts the app's own {a.windowsInstaller ? "Windows Installer uninstall" : "uninstaller"}. Follow its steps to finish, or cancel there.
                 {a.scope === "allUsers" && " Windows may ask for administrator permission."}
               </>
             )}

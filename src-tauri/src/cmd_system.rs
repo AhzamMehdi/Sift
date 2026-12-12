@@ -102,7 +102,7 @@ pub async fn restart_as_admin(app: AppHandle, state: State<'_, AppState>) -> App
     Ok(started)
 }
 
-/// Delete all saved scan results (WinBS's own data; the user's files are untouched).
+/// Delete all saved scan results (Sift's own data; the user's files are untouched).
 #[tauri::command]
 pub async fn clear_scan_history(state: State<'_, AppState>) -> AppResult<u64> {
     if state.scan_running() {
@@ -198,7 +198,7 @@ pub fn bring_to_front(app: &AppHandle) {
     }
 }
 
-/// The folder WinBS was started with from File Explorer's "Scan with WinBS", once.
+/// The folder Sift was started with from File Explorer's "Scan with Sift", once.
 #[tauri::command]
 pub fn take_launch_scan(state: State<'_, crate::launch::LaunchScan>) -> Option<String> {
     state.0.lock().ok()?.take()

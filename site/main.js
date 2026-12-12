@@ -1,5 +1,5 @@
 /*
-  WinBS website: the example scan in the hero, and the download button.
+  Sift website: the example scan in the hero, and the download button.
 
   The treemap is drawn the way the app draws it (src/win/Treemap.tsx): two levels,
   squarified at ratio 1.2, 1px gaps, 15px folder headers, cushion shading, a type-mix
@@ -37,7 +37,7 @@ const more = (count, mix) => ({ kind: "more", count, mix });
 const group = (name, files, folders, modified, safety, reason, children) => ({ name, kind: "dir", files, folders, modified, safety, reason, children });
 
 // Ratings and reasons as src-tauri/src/safety.rs gives them.
-const PERSONAL = ["review", "Your personal files. WinBS never treats them as junk."];
+const PERSONAL = ["review", "Your personal files. Sift never treats them as junk."];
 const DOWNLOADS = ["review", "Your downloads. Often holds installers you no longer need, but check each item first."];
 const APP_DATA = ["review", "App data: settings, caches and saved state. Some of it can be rebuilt, some cannot."];
 const UNKNOWN = ["review", "Not classified. Check what it is before removing it."];
@@ -661,7 +661,7 @@ async function latestRelease() {
       for (const a of document.querySelectorAll("[data-download]")) a.href = asset.browser_download_url;
       for (const el of document.querySelectorAll("[data-release]"))
         el.textContent = `Version ${version}${rel.prerelease ? " (pre-release)" : ""}, ${formatBytes(asset.size)}. For Windows 10 and 11, 64-bit.`;
-      for (const el of document.querySelectorAll("[data-version]")) el.textContent = `WinBS ${version}`;
+      for (const el of document.querySelectorAll("[data-version]")) el.textContent = `Sift ${version}`;
       return;
     }
   } catch {

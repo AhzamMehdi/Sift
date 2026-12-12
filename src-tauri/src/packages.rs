@@ -45,7 +45,7 @@ pub struct Facts<'a> {
     pub external_location: Option<&'a str>,
 }
 
-/// Packages WinBS never removes, though the Store signs them.
+/// Packages Sift never removes, though the Store signs them.
 const PROTECTED_NAMES: [(&str, &str); 5] = [
     ("microsoft.windowsstore", "The Microsoft Store. Without it, Store apps can't be installed or updated."),
     ("microsoft.storepurchaseapp", "Part of the Microsoft Store. Store purchases and downloads need it."),
@@ -471,7 +471,7 @@ mod tests {
         let first = &apps[0];
         assert!(still_installed(&first.id));
         assert_eq!(find(&first.id).map(|a| a.id), Some(first.id.clone()));
-        assert!(!still_installed(&id_for("WinBS.NoSuchPackage_1.0.0.0_x64__0000000000000")));
+        assert!(!still_installed(&id_for("Sift.NoSuchPackage_1.0.0.0_x64__0000000000000")));
 
         let cache = std::sync::Mutex::new(std::collections::HashMap::new());
         let mut some: Vec<InstalledApp> = apps.into_iter().filter(|a| a.source == AppSource::Store).take(5).collect();

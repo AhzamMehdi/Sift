@@ -31,12 +31,12 @@ use tauri::{Emitter, Manager};
 use tracing_subscriber::EnvFilter;
 
 fn init_logging(log_dir: Option<std::path::PathBuf>) {
-    let filter = EnvFilter::try_from_env("WINBS_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
+    let filter = EnvFilter::try_from_env("SIFT_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
     let builder = tracing_subscriber::fmt().with_env_filter(filter).with_target(false).with_thread_names(true);
 
     let file = log_dir.and_then(|dir| {
         std::fs::create_dir_all(&dir).ok()?;
-        std::fs::OpenOptions::new().create(true).append(true).open(dir.join("winbs.log")).ok()
+        std::fs::OpenOptions::new().create(true).append(true).open(dir.join("sift.log")).ok()
     });
     let result = match file {
         Some(f) => builder.with_ansi(false).with_writer(Mutex::new(f)).try_init(),
@@ -69,10 +69,10 @@ pub fn run() {
             let log_dir = app.path().app_log_dir().ok();
             init_logging(log_dir.clone());
             let data_dir = app.path().app_data_dir()?;
-            let db_path = data_dir.join("winbs.sqlite");
+            let db_path = data_dir.join("sift.sqlite");
             db::init(&db_path)?;
             let elevated = platform::is_elevated();
-            tracing::info!(db = %db_path.display(), elevated, version = env!("CARGO_PKG_VERSION"), "WinBS started");
+            tracing::info!(db = %db_path.display(), elevated, version = env!("CARGO_PKG_VERSION"), "Sift started");
             app.manage(commands::AppState::new(db_path, log_dir, elevated));
             app.manage(vorp::VorpState::load(data_dir.join("vorp-session.bin")));
             if let Some(path) = &launch_scan {
@@ -140,5 +140,5 @@ pub fn run() {
             cmd_removal::uninstall_app,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running WinBS");
+        .expect("error while running Sift");
 }

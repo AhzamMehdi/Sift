@@ -40,8 +40,8 @@ export function JunkTab() {
   }, [report, junk.loading, junk.error]);
   useEffect(() => {
     const onRefresh = () => void measureJunk();
-    window.addEventListener("winbs:refresh", onRefresh);
-    return () => window.removeEventListener("winbs:refresh", onRefresh);
+    window.addEventListener("sift:refresh", onRefresh);
+    return () => window.removeEventListener("sift:refresh", onRefresh);
   }, []);
 
   // Default selection: categories that are generally safe and hold data.
@@ -235,7 +235,7 @@ export function JunkTab() {
                   {sel.type === "location" && sel.loc.status !== "ok" && (
                     <div className="mt-2">
                       {sel.loc.status === "denied"
-                        ? "WinBS needs administrator rights to measure this location, so it shows as empty."
+                        ? "Sift needs administrator rights to measure this location, so it shows as empty."
                         : "Some items here could not be read, so the size is a minimum."}
                     </div>
                   )}
@@ -408,7 +408,7 @@ function CleanDialog({ categories, onClose }: { categories: JunkCategory[]; onCl
           )}
 
           <div style={{ color: "var(--text-2)" }}>
-            WinBS skips files in use, links, and temporary files changed in the last 24 hours. The folders themselves stay.
+            Sift skips files in use, links, and temporary files changed in the last 24 hours. The folders themselves stay.
             {categories.some((c) => c.id === "browserCache") && " Close your browsers first: files they have open can't be removed."}
             {needAdmin && " Some locations need administrator rights; without them, they are skipped."}
           </div>

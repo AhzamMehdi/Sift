@@ -61,8 +61,8 @@ function useScanQuery<T>(scanId: number | null, load: (id: number) => Promise<T>
   }, [scanId, dataVersion, nonce, ...deps]);
   useEffect(() => {
     const onRefresh = () => setNonce((n) => n + 1);
-    window.addEventListener("winbs:refresh", onRefresh);
-    return () => window.removeEventListener("winbs:refresh", onRefresh);
+    window.addEventListener("sift:refresh", onRefresh);
+    return () => window.removeEventListener("sift:refresh", onRefresh);
   }, []);
   return { data, loading, error, reload: () => setNonce((n) => n + 1) };
 }

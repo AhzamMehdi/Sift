@@ -1,18 +1,18 @@
 //! Command-line requests.
 //!
-//! File Explorer's "Scan with WinBS" menu (added by the installer, `windows/hooks.nsh`)
-//! starts WinBS with `--scan <folder>`. When WinBS is already open, the single-instance
+//! File Explorer's "Scan with Sift" menu (added by the installer, `windows/hooks.nsh`)
+//! starts Sift with `--scan <folder>`. When Sift is already open, the single-instance
 //! plugin hands the new launch's arguments to the open window instead (`lib.rs`).
 //! Restart as administrator starts the new copy with `--after <pid>` (`shell.rs`).
 
 use std::sync::Mutex;
 
-/// Event sent to the UI when an open WinBS receives `--scan` from a new launch.
+/// Event sent to the UI when an open Sift receives `--scan` from a new launch.
 pub const SCAN_EVENT: &str = "scan-request";
 pub const SCAN_FLAG: &str = "--scan";
 pub const AFTER_FLAG: &str = "--after";
 
-/// The folder WinBS was started with, until the UI takes it.
+/// The folder Sift was started with, until the UI takes it.
 pub struct LaunchScan(pub Mutex<Option<String>>);
 
 /// The process's arguments as text, program name first.

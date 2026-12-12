@@ -58,7 +58,7 @@ fn worker() -> &'static Mutex<Sender<Job>> {
     W.get_or_init(|| {
         let (tx, rx) = channel::<Job>();
         std::thread::Builder::new()
-            .name("winbs-shell".into())
+            .name("sift-shell".into())
             .spawn(move || {
                 #[cfg(windows)]
                 win::init_com();
@@ -201,7 +201,7 @@ pub fn properties(path: &str) -> AppResult<()> {
     submit(|tx| Job::Properties(p.to_string_lossy().into_owned(), tx))?
 }
 
-/// Relaunch WinBS elevated. Returns Ok(true) when the elevated copy started.
+/// Relaunch Sift elevated. Returns Ok(true) when the elevated copy started.
 pub fn restart_elevated() -> AppResult<bool> {
     #[cfg(windows)]
     {
@@ -515,7 +515,7 @@ mod tests {
     fn path_validation() {
         assert!(validate_existing_path("relative\\x").is_err());
         assert!(validate_existing_path("C:\\\"quoted").is_err());
-        assert!(validate_existing_path("Z:\\definitely-not-here-winbs\\x").is_err());
+        assert!(validate_existing_path("Z:\\definitely-not-here-sift\\x").is_err());
         let dir = std::env::temp_dir();
         assert!(validate_existing_path(&dir.to_string_lossy()).is_ok());
     }

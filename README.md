@@ -1,14 +1,14 @@
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/winbs-lockup-dark.svg">
-    <img alt="WinBS" src="docs/brand/winbs-lockup.svg" height="64">
+    <img alt="Sift" src="docs/brand/winbs-lockup.svg" height="64">
   </picture>
 </h1>
 
 Filesystem intelligence and storage analysis for Windows 10/11.
 Built with Rust + Tauri 2 + React + TypeScript + d3-hierarchy.
 
-**WinBS changes nothing unless you ask.** It reads file information, the registry and the
+**Sift changes nothing unless you ask.** It reads file information, the registry and the
 shell. It changes things in four ways, each only when you ask: deleting files and folders
 you pick from a scan (safe removal), cleaning junk (Junk Cleaner), turning a startup app on
 or off (Startup), and uninstalling an app (Installed Apps: the app's own uninstaller, or
@@ -16,16 +16,16 @@ Windows' package manager for Microsoft Store apps).
 
 ## VORP account
 
-WinBS is part of the VORP family. Signing in is optional: WinBS works fully without an
+Sift is part of the VORP family. Signing in is optional: Sift works fully without an
 account, and File > Sign in to VORP links it to one (password, with the 2FA step if it's on,
 or a one-time code by email). The session token is kept encrypted with Windows DPAPI in the
 app data folder; File > Sign out deletes it.
 
-What WinBS sends to VORP, only while signed in: the sign-in itself, and after each completed scan a small
+What Sift sends to VORP, only while signed in: the sign-in itself, and after each completed scan a small
 summary — app version, number of scans kept, total bytes of the latest scan of each
 location and when the last scan finished. File names, paths, scan contents and the list of
 installed apps never leave the PC. All requests are made from Rust (`src-tauri/src/vorp.rs`); the UI's CSP
-still allows IPC only. Set `WINBS_VORP_API` to point at a local VORP API for development.
+still allows IPC only. Set `SIFT_VORP_API` to point at a local VORP API for development.
 
 ## Interface
 
@@ -40,10 +40,10 @@ A traditional Windows desktop layout, following Microsoft's Win32 guidelines (Se
 - Tools > Options is a property sheet (General, Appearance, Safety and privacy) with
   OK/Cancel/Apply; Help has keyboard shortcuts and About.
 - Light, dark or system theme; optional Windows accent colour; binary or decimal units.
-- **Scan with WinBS** in File Explorer's right-click menu for folders, the empty space in
+- **Scan with Sift** in File Explorer's right-click menu for folders, the empty space in
   a folder, and drives (on Windows 11, under "Show more options"). The installer adds it
-  and the uninstaller removes it (`src-tauri/windows/hooks.nsh`). It starts WinBS with
-  `--scan <folder>`; if WinBS is already open, that window scans the folder instead.
+  and the uninstaller removes it (`src-tauri/windows/hooks.nsh`). It starts Sift with
+  `--scan <folder>`; if Sift is already open, that window scans the folder instead.
 
 ### Tabs
 
@@ -116,19 +116,19 @@ are never touched, so every change can be undone here or in Task Manager. Protec
 utilities, apps whose program is missing) need a confirmation. Apps that start for all
 users are registered under HKLM, so changing them needs File > Restart as administrator.
 RunOnce entries have no enabled state and can't be changed. `winreg::set_binary` is the
-only registry write in WinBS.
+only registry write in Sift.
 
 ## Uninstalling apps
 
 Uninstall on the Installed Apps tab (or Del) starts the app's own uninstaller, or for a
 Microsoft Store or other packaged app asks Windows' package manager to remove it, as Settings >
-Apps does; WinBS never deletes an app's files or registry entries itself
+Apps does; Sift never deletes an app's files or registry entries itself
 (`src-tauri/src/uninstall.rs`).
 
 - The UI sends the app's id; the app is read again from the registry before anything runs.
 - **Protected** apps (system components, apps Windows marks non-removable, Edge and
   WebView2) are never uninstalled. **Review first** apps (shared runtimes, drivers,
-  security software) need a confirmation. WinBS doesn't uninstall itself while it runs.
+  security software) need a confirmation. Sift doesn't uninstall itself while it runs.
 - Windows Installer apps run `msiexec /x {product code}`. Others run their registered
   uninstall command; a bare program name in it (`MsiExec.exe`, `winget`) is looked up only
   in System32 and the app alias folder, never elsewhere on the search path. The quiet
@@ -142,7 +142,7 @@ Apps does; WinBS never deletes an app's files or registry entries itself
   signed by the Store are Review first. If Windows refuses, its reason is shown and kept in
   File > Removal history.
 - Windows asks for administrator permission when the uninstaller needs it.
-- WinBS then checks every 2 seconds, for up to an hour, whether the app's registry entry is
+- Sift then checks every 2 seconds, for up to an hour, whether the app's registry entry is
   gone (many uninstallers hand over to a copy of themselves and exit at once, so the first
   process ending proves nothing). The outcome goes into File > Removal history.
 
@@ -203,7 +203,7 @@ Opt-in real-world scan check (read-only):
 
 ```sh
 cd src-tauri
-WINBS_SCAN_PATH='D:\some\folder' cargo test --release real_directory -- --ignored --nocapture
+SIFT_SCAN_PATH='D:\some\folder' cargo test --release real_directory -- --ignored --nocapture
 ```
 
 ## Releasing
@@ -223,7 +223,7 @@ The installer is not code-signed yet, so SmartScreen warns on first run.
 
 ## Updates (signed-in VORP users)
 
-Updates are for signed-in VORP users: WinBS asks `projectvorp.com/api/winbs/update/...`
+Updates are for signed-in VORP users: Sift asks `projectvorp.com/api/winbs/update/...`
 with the user's VORP token (Help > Check for updates, and quietly after sign-in). Signed-out
 copies keep working, they just don't update. Every package is checked against the public key
 in `tauri.conf.json` before it is installed.
@@ -234,7 +234,7 @@ To release version X.Y.Z:
 2. Build with the signing key (kept off the repo, e.g. `~/.tauri/winbs-updater.key`; back it
    up, a lost key means installed copies can never update again):
    `TAURI_SIGNING_PRIVATE_KEY=~/.tauri/winbs-updater.key TAURI_SIGNING_PRIVATE_KEY_PASSWORD= pnpm tauri build`
-3. Upload `WinBS_X.Y.Z_x64-setup.exe` to a release tagged `winbs-vX.Y.Z` in
+3. Upload `Sift_X.Y.Z_x64-setup.exe` to a release tagged `winbs-vX.Y.Z` in
    Project-VORP/vorp-releases, published with `--latest=false` so it never becomes VORP's
    latest release.
 4. Update `winbs-latest.json` on that repo's `main` branch:
@@ -288,12 +288,12 @@ src/
 - Hard-linked files (common in `C:\Windows\WinSxS`) are counted once per link in scans.
   The Duplicates tab detects hard links when it compares contents.
 - Without administrator rights, protected folders are counted as unreadable;
-  File > Restart as administrator relaunches WinBS elevated.
+  File > Restart as administrator relaunches Sift elevated.
 - Scheduled tasks and services are not listed yet.
-- Microsoft Store apps are listed for the Windows account WinBS runs as; packages installed
+- Microsoft Store apps are listed for the Windows account Sift runs as; packages installed
   just for other accounts aren't shown.
-- "Scan with WinBS" is in the classic menu, so Windows 11 shows it under "Show more
-  options". While WinBS runs as administrator, the menu opens a second, normal WinBS
+- "Scan with Sift" is in the classic menu, so Windows 11 shows it under "Show more
+  options". While Sift runs as administrator, the menu opens a second, normal Sift
   window: Windows does not let a normal launch hand over to an elevated one.
 - Scans made before schema v3 show folder tiles as grey "other" until the drive is rescanned.
 - Directory enumeration is used rather than raw MFT reading, so very large NTFS volumes

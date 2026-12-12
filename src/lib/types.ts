@@ -268,7 +268,7 @@ export interface JunkReport {
 
 export interface UninstallStarted {
   name: string;
-  /** The command WinBS started, or the package Windows is removing. */
+  /** The command Sift started, or the package Windows is removing. */
   command: string;
   /** true when Windows removes a package rather than the app's own uninstaller running. */
   package: boolean;

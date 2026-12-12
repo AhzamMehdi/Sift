@@ -1,11 +1,11 @@
 //! Uninstall: starts an app's own uninstaller, or for Microsoft Store and other packaged
-//! apps asks Windows' package manager to remove the package, as Settings > Apps does. WinBS
+//! apps asks Windows' package manager to remove the package, as Settings > Apps does. Sift
 //! never deletes an app's files or registry entries itself.
 //!
 //! - The UI sends an app id only; the app is read again from Windows here (the registry,
 //!   or the package manager for packages).
 //! - Protected apps (system components, apps Windows marks non-removable, Edge and WebView2)
-//!   are never uninstalled; Review first apps only after the user confirms. WinBS doesn't
+//!   are never uninstalled; Review first apps only after the user confirms. Sift doesn't
 //!   uninstall itself while it runs.
 //! - Windows Installer (MSI) apps run `msiexec /x {product code}` from System32; others run
 //!   their registered UninstallString. A bare program name in it (`MsiExec.exe`, `winget`)
@@ -70,7 +70,7 @@ pub struct UninstallStarted {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Phase {
-    /// The process WinBS started has exited; the app may or may not be gone.
+    /// The process Sift started has exited; the app may or may not be gone.
     Exited,
     /// The app's registry entry is gone.
     Removed,
@@ -97,8 +97,8 @@ pub fn is_product_code(s: &str) -> bool {
         && b[1..37].iter().enumerate().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { *c == b'-' } else { c.is_ascii_hexdigit() })
 }
 
-fn is_winbs(app: &InstalledApp) -> bool {
-    if app.name.eq_ignore_ascii_case("WinBS") {
+fn is_sift(app: &InstalledApp) -> bool {
+    if app.name.eq_ignore_ascii_case("Sift") {
         return true;
     }
     let own_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| safety::norm(&p.to_string_lossy())));
@@ -122,23 +122,23 @@ pub fn program_exists(p: &Path) -> bool {
 }
 
 /// The checks every uninstall passes: never Protected apps, Review first apps only once the
-/// user confirms, and never WinBS itself.
+/// user confirms, and never Sift itself.
 fn check(app: &InstalledApp, acknowledge_review: bool) -> AppResult<()> {
     match app.safety.level {
-        SafetyLevel::Protected => return Err(AppError::InvalidInput(format!("WinBS doesn't uninstall this app. {}", app.safety.reason))),
+        SafetyLevel::Protected => return Err(AppError::InvalidInput(format!("Sift doesn't uninstall this app. {}", app.safety.reason))),
         SafetyLevel::Review if !acknowledge_review => {
             return Err(AppError::InvalidInput("Confirm that you've checked this app before uninstalling it.".into()));
         }
         _ => {}
     }
-    if is_winbs(app) {
-        return Err(AppError::InvalidInput("WinBS can't uninstall itself while it's running. Close WinBS, then uninstall it from Settings > Apps.".into()));
+    if is_sift(app) {
+        return Err(AppError::InvalidInput("Sift can't uninstall itself while it's running. Close Sift, then uninstall it from Settings > Apps.".into()));
     }
     Ok(())
 }
 
 /// Work out how to uninstall `app` (a package, or a desktop app's own uninstaller), or why
-/// WinBS won't. See `plan` for `exists` and `dirs`.
+/// Sift won't. See `plan` for `exists` and `dirs`.
 pub fn uninstaller(app: &InstalledApp, acknowledge_review: bool, exists: &dyn Fn(&Path) -> bool, dirs: &[PathBuf]) -> AppResult<Uninstaller> {
     if let Some(full) = &app.package_full_name {
         check(app, acknowledge_review)?;
@@ -147,7 +147,7 @@ pub fn uninstaller(app: &InstalledApp, acknowledge_review: bool, exists: &dyn Fn
     plan(app, acknowledge_review, exists, dirs).map(Uninstaller::Program)
 }
 
-/// Work out how to run a desktop app's own uninstaller, or why WinBS won't. `exists` checks
+/// Work out how to run a desktop app's own uninstaller, or why Sift won't. `exists` checks
 /// a file on disk; `dirs` is where msiexec.exe and other bare program names are looked up
 /// (the first is System32).
 pub fn plan(app: &InstalledApp, acknowledge_review: bool, exists: &dyn Fn(&Path) -> bool, dirs: &[PathBuf]) -> AppResult<Plan> {
@@ -293,7 +293,7 @@ pub fn watch(
     log: impl FnOnce(&InstalledApp, bool, Option<&str>) + Send + 'static,
     done: impl FnOnce() + Send + 'static,
 ) {
-    let spawned = std::thread::Builder::new().name("winbs-uninstall-watch".into()).spawn(move || {
+    let spawned = std::thread::Builder::new().name("sift-uninstall-watch".into()).spawn(move || {
         let event = |phase| UninstallEvent { id: app.id.clone(), name: app.name.clone(), phase, message: None };
         let removed = watch_loop(|| apps::still_installed(&app.id), || process_exited(&mut process), || notify(event(Phase::Exited)), WATCH_INTERVAL, WATCH_LIMIT);
         tracing::info!(app = %app.name, removed, "uninstall watch finished");
@@ -316,7 +316,7 @@ pub fn remove_package(
     log: impl FnOnce(&InstalledApp, bool, Option<&str>) + Send + 'static,
     done: impl FnOnce() + Send + 'static,
 ) {
-    let spawned = std::thread::Builder::new().name("winbs-package-remove".into()).spawn(move || {
+    let spawned = std::thread::Builder::new().name("sift-package-remove".into()).spawn(move || {
         // Measured first, so the removal history shows the space it freed.
         crate::packages::measure(std::slice::from_mut(&mut app), &Default::default());
         let result = crate::packages::remove(&full_name);

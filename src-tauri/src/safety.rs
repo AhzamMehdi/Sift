@@ -121,10 +121,10 @@ const WINDOWS_DATA: Safety = Safety::new(Protected, "windows-shared-data", "Shar
 const DRIVER: Safety = Safety::new(Protected, "driver", "Driver or system file.");
 const HIVE: Safety = Safety::new(Protected, "registry-hive", "User registry hive. Windows loads it when you sign in.");
 const DRIVE_ROOT: Safety = Safety::new(Protected, "drive-root", "The root of a drive.");
-const SELF: Safety = Safety::new(Protected, "winbs", "WinBS's own data.");
+const SELF: Safety = Safety::new(Protected, "sift", "Sift's own data.");
 const PROGRAMS: Safety = Safety::new(Review, "program-files", "Installed program files. Remove programs with their uninstaller instead of deleting files.");
 const DOWNLOADS: Safety = Safety::new(Review, "downloads", "Your downloads. Often holds installers you no longer need, but check each item first.");
-const PERSONAL: Safety = Safety::new(Review, "personal-files", "Your personal files. WinBS never treats them as junk.");
+const PERSONAL: Safety = Safety::new(Review, "personal-files", "Your personal files. Sift never treats them as junk.");
 const APP_DATA: Safety = Safety::new(Review, "app-data", "App data: settings, caches and saved state. Some of it can be rebuilt, some cannot.");
 const SHARED_DATA: Safety = Safety::new(Review, "program-data", "App data shared by all users.");
 const UNKNOWN: Safety = Safety::new(Review, "not-classified", "Not classified. Check what it is before removing it.");
@@ -158,7 +158,7 @@ pub fn classify_with(k: &Known, path: &str, kind: EntryKind, attributes: u32) ->
     if parts.is_empty() {
         return DRIVE_ROOT;
     }
-    if parts.iter().any(|c| *c == "com.winbs.app") {
+    if parts.iter().any(|c| *c == "com.projectvorp.sift") {
         return SELF;
     }
 

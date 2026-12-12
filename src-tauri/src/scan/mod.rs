@@ -104,7 +104,7 @@ where
     let writer_conn = db::open(db_path)?;
     let (tx, rx) = sync_channel::<WriteMsg>(64);
     let writer = std::thread::Builder::new()
-        .name("winbs-db-writer".into())
+        .name("sift-db-writer".into())
         .spawn(move || db::run_writer(writer_conn, scan_id, rx))
         .map_err(|e| AppError::Internal(format!("cannot start writer thread: {e}")))?;
 
@@ -127,7 +127,7 @@ where
         let root_display = prepared.root_display.clone();
         let interval = opts.progress_interval;
         std::thread::Builder::new()
-            .name("winbs-scan-progress".into())
+            .name("sift-scan-progress".into())
             .spawn(move || {
                 while !stop.load(Ordering::Relaxed) {
                     on_progress(snapshot(scan_id, &root_display, &ctx, *phase.lock().unwrap(), started));

@@ -332,7 +332,7 @@ mod tests {
     #[test]
     fn writes_binary_values_and_creates_the_key() {
         use windows_sys::Win32::System::Registry::RegDeleteTreeW;
-        let path = format!(r"Software\WinBS-test-{}", std::process::id());
+        let path = format!(r"Software\Sift-test-{}", std::process::id());
         let sub = format!(r"{path}\created\by\write");
         set_binary(Hive::CurrentUser, &sub, View::Native, "value", &[3, 0, 0, 0, 1, 2]).unwrap();
         let read = Key::open(Hive::CurrentUser, &sub, View::Native).and_then(|k| k.binary("value"));
@@ -351,6 +351,6 @@ mod tests {
         let expanded = expand_env("%SystemRoot%\\x");
         assert!(!expanded.contains('%'));
         assert_eq!(expand_env("100%"), "100%");
-        assert_eq!(expand_env("%NOT_A_REAL_VAR_WINBS%"), "%NOT_A_REAL_VAR_WINBS%");
+        assert_eq!(expand_env("%NOT_A_REAL_VAR_SIFT%"), "%NOT_A_REAL_VAR_SIFT%");
     }
 }

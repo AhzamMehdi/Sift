@@ -253,7 +253,7 @@ pub fn walk(root: PathBuf, ctx: Arc<WalkContext>, threads: usize, sink: SyncSend
         let sink = sink.clone();
         let writer_gone = writer_gone.clone();
         let handle = std::thread::Builder::new()
-            .name(format!("winbs-scan-{i}"))
+            .name(format!("sift-scan-{i}"))
             .spawn(move || worker(queue, ctx, sink, writer_gone))
             .expect("failed to spawn scan worker thread");
         handles.push(handle);

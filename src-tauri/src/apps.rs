@@ -132,7 +132,7 @@ pub fn classify(name: &str, publisher: Option<&str>, system_component: bool, no_
         return s(SafetyLevel::Protected, "Windows marks this app as non-removable.");
     }
     if n == "microsoft edge" || n.starts_with("microsoft edge webview2") || n == "microsoft edge update" {
-        return s(SafetyLevel::Protected, "Part of Windows. Many apps, including WinBS, need it to run.");
+        return s(SafetyLevel::Protected, "Part of Windows. Many apps, including Sift, need it to run.");
     }
     if is_security_software(&n, &p) {
         return s(SafetyLevel::Review, "Security software. Make sure other protection is active before removing it.");
@@ -146,7 +146,7 @@ pub fn classify(name: &str, publisher: Option<&str>, system_component: bool, no_
     if !has_uninstaller {
         return s(SafetyLevel::Review, "No uninstaller is registered, so it cannot be removed cleanly.");
     }
-    s(SafetyLevel::Safe, "A standard app with its own uninstaller. WinBS found no sign that Windows depends on it.")
+    s(SafetyLevel::Safe, "A standard app with its own uninstaller. Sift found no sign that Windows depends on it.")
 }
 
 /// Parse a registry InstallDate (YYYYMMDD) to Unix ms at local midnight-ish (UTC).
@@ -333,7 +333,7 @@ mod tests {
         assert!(!apps.is_empty());
         assert!(apps.iter().all(|a| !a.name.is_empty()));
         assert!(still_installed(&apps[0].id));
-        assert!(!still_installed("HKCU|64|WinBS-no-such-app-key"));
+        assert!(!still_installed("HKCU|64|Sift-no-such-app-key"));
         assert_eq!(key_name("HKLM|32|{ABC}|x"), "{ABC}|x");
     }
 }

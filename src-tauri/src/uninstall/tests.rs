@@ -167,8 +167,8 @@ fn packages_are_removed_by_windows_after_the_same_checks() {
 
 #[test]
 fn never_uninstalls_itself() {
-    let mut a = app("HKCU|64|WinBS", SafetyLevel::Safe, Some(r#""C:\Program Files\Example\uninst.exe""#), false);
-    a.name = "WinBS".into();
+    let mut a = app("HKCU|64|Sift", SafetyLevel::Safe, Some(r#""C:\Program Files\Example\uninst.exe""#), false);
+    a.name = "Sift".into();
     assert!(planned(&a, false).unwrap_err().to_string().contains("itself"));
 }
 
