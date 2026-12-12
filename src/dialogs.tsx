@@ -265,6 +265,7 @@ function AboutDialog() {
           srcSet="/icon-48.png 1x, /icon-60.png 1.25x, /icon-72.png 1.5x, /icon-96.png 2x"
           width={48}
           height={48}
+          className="flex-none self-start"
           alt=""
         />
         <div>
