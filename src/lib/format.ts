@@ -44,7 +44,7 @@ export function formatAgo(ms: number | null | undefined): string {
   const h = Math.round(min / 60);
   if (h < 24) return `${h} hr ago`;
   const d = Math.round(h / 24);
-  if (d < 30) return `${d} days ago`;
+  if (d < 30) return d === 1 ? "1 day ago" : `${d} days ago`;
   return formatDay(ms);
 }
 
