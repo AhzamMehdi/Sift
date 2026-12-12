@@ -292,7 +292,7 @@ function MainWindow() {
         <div ref={setToolbar} className="toolbar" role="toolbar" aria-label="Commands" />
         <div className="tabstrip" role="tablist" aria-label="Sections">
           <span className="brand">
-            <Face seed="winbs" size={26} bob={false} />
+            <Face seed="sift" size={26} bob={false} />
             Sift
           </span>
           {TABS.map((t) => (

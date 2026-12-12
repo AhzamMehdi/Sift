@@ -1,43 +1,52 @@
-"""Draws the WinBS logo and writes every icon file the app uses.
+"""Draws the Sift logo and writes every icon file the app uses.
 
     python scripts/icons.py
 
-Needs Windows with Chrome or Edge (to rasterise the SVGs), Python 3 with Pillow and
-fontTools, and the Segoe UI Variable font. Writes:
+Needs Windows with Chrome or Edge (to rasterise the SVGs), Python 3 with Pillow, fontTools
+and brotli (pip install pillow fonttools brotli), and `pnpm install` done: the name is set
+in Inter, read from node_modules/@fontsource-variable/inter. Writes:
 
-    src-tauri/icons/   winbs.svg (master), icon.ico, icon.icns and the PNGs tauri.conf.json lists,
+    src-tauri/icons/   sift.svg (master), icon.ico, icon.icns and the PNGs tauri.conf.json lists,
                        nsis-header.bmp and nsis-sidebar.bmp for the installer
     public/            icon-<px>.png for the About dialog and the Disk Analyzer empty state
-    docs/brand/        winbs-lockup.svg and winbs-lockup-dark.svg (icon and name),
-                       social-preview.png for the GitHub repository
-    site/assets/       winbs.svg, icon-64.png, icon-256.png and social-preview.png for the website
+    docs/brand/        sift-lockup.svg and sift-lockup-dark.svg (the mark on its tile, and the
+                       name), social-preview.png for the GitHub repository
+    site/assets/       sift.svg (the mark), sift-tile.svg (the mark on its tile), icon-64.png,
+                       icon-256.png and social-preview.png for the website
 
-The mark is a drive whose lid is a treemap, coloured with the treemap's file-type colours
-(documents blue, pictures orange, video purple, code green, audio pink; see src/index.css).
-Every size is drawn on its own pixel grid so edges stay sharp; 16, 20, 24 and 32 px are
+The mark follows the design in Sift.png: four rounded tiles in the treemap's colours (video
+purple, pictures orange, documents blue, code green) settling into a basket. The app icon is
+the mark on its own, as Windows icons are; the brand lockup puts it on a white tile. Every
+size is drawn on its own pixel grid so tile edges stay sharp; 16, 20, 24 and 32 px are
 placed by hand.
 """
-import colorsys, io, pathlib, re, struct, subprocess, tempfile
+import base64, colorsys, io, math, pathlib, re, struct, subprocess, tempfile
 
 from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-C = dict(blue="#1a78ff", orange="#fc7d07", purple="#aa50d9", green="#11b500", pink="#fa3fad")
-LED = "#4cc2ff"
-OUTLINE_LID, OUTLINE_FRONT = "#7e848c", "#3d4248"
-LID, FRONT = "#ffffff", "#666c74"
+TILE = dict(purple="#7e3df1", orange="#ec5a0e", blue="#2962e9", green="#1ba64e")
+BASKET = "#8b95a5"         # the app icon: reads on light and dark taskbars
+BASKET_SMALL = "#788293"   # 1 and 2 px lines at 16-32 px need a little more contrast
+BASKET_ON_TILE = "#aab3c1"
+BASKET_ON_DARK_TILE = "#9aa3b2"
+INK = "#1f2229"
 
-
-def shade(hex_, dl):
-    r, g, b = (int(hex_[i:i + 2], 16) / 255 for i in (1, 3, 5))
-    h, l, s = colorsys.rgb_to_hls(r, g, b)
-    r, g, b = colorsys.hls_to_rgb(h, max(0, min(1, l + dl)), s)
-    return "#%02x%02x%02x" % tuple(round(v * 255) for v in (r, g, b))
+# The 256 px master, measured from the design and scaled to fill the icon.
+# Tiles: in the left column a narrow tall tile (purple) over a wide short one (blue); in the
+# right column a wide short tile (orange) over a narrow tall one (green).
+X0, NARROW, GAP, WIDE = 53, 57.9, 17.1, 75.0      # x 53 to 203
+Y0, TALL, SHORT = 29, 93.8, 57.9                  # y 29 to 197.8
+TILE_R = 11
+# Basket: arms from (17.3, 110.7) leaning in to a corner at (36.4, 219.7), mirrored, with
+# the corners rounded at radius 23; a 14.5 px line with round caps.
+ARM_TOP_X, ARM_TOP_Y, ARM_BOTTOM_X, BOTTOM_Y, CORNER_R, LINE = 17.3, 110.7, 36.4, 219.7, 23, 14.5
+MARK_LEFT, MARK_RIGHT = ARM_TOP_X - LINE / 2, 256 - ARM_TOP_X + LINE / 2   # 10 to 246
 
 
 def num(v):
-    return f"{v:g}"
+    return f"{round(v, 3):g}"
 
 
 def svg(n, body, defs=""):
@@ -45,119 +54,105 @@ def svg(n, body, defs=""):
             f'<defs>{defs}</defs>{body}</svg>\n')
 
 
+def tiles(x0, narrow, gap, wide, y0, tall, short, r):
+    """The four tiles as SVG rects."""
+    rects = [("purple", x0, y0, narrow, tall), ("orange", x0 + narrow + gap, y0, wide, short),
+             ("blue", x0, y0 + tall + gap, wide, short), ("green", x0 + wide + gap, y0 + short + gap, narrow, tall)]
+    return "".join(f'<rect x="{num(x)}" y="{num(y)}" width="{num(w)}" height="{num(h)}" rx="{num(r)}" fill="{TILE[c]}"/>'
+                   for c, x, y, w, h in rects)
+
+
+def basket(n, top_x, top_y, bottom_x, bottom_y, r, line, color):
+    """The basket as one stroked path, symmetric about the middle of an n-wide canvas."""
+    dx, dy = top_x - bottom_x, top_y - bottom_y
+    d = math.hypot(dx, dy)
+    ux, uy = dx / d, dy / d
+    ax, ay = bottom_x + ux * r, bottom_y + uy * r          # where the left corner starts
+    p = (f"M{num(top_x)} {num(top_y)}L{num(ax)} {num(ay)}Q{num(bottom_x)} {num(bottom_y)} {num(bottom_x + r)} {num(bottom_y)}"
+         f"H{num(n - bottom_x - r)}Q{num(n - bottom_x)} {num(bottom_y)} {num(n - ax)} {num(ay)}L{num(n - top_x)} {num(top_y)}")
+    return (f'<path d="{p}" fill="none" stroke="{color}" stroke-width="{num(line)}" '
+            f'stroke-linecap="round" stroke-linejoin="round"/>')
+
+
 # --------------------------------------------------------------------------- small sizes
-# body (x, y, w, h, corner radius) includes the 1 px outline; front is the first row of the
-# front panel; tiles and LED are in whole pixels.
+# tiles: x0, narrow, gap, wide, y0, tall, short, corner radius, in whole pixels;
+# basket: arm x, top y, bottom y (line centres), corner radius, line width. Arms are upright
+# here so they stay one or two crisp pixel columns.
 SMALL = {
-    16: dict(body=(0, 1, 16, 14, 2), front=11, led=(12, 12, 2, 1),
-             tiles=[("blue", 2, 3, 5, 7), ("orange", 8, 3, 6, 3), ("purple", 8, 7, 3, 3), ("green", 12, 7, 2, 3)]),
-    20: dict(body=(1, 2, 18, 16, 2.5), front=14, led=(14, 15, 3, 1),
-             tiles=[("blue", 3, 4, 6, 9), ("orange", 10, 4, 7, 4), ("purple", 10, 9, 3, 4), ("green", 14, 9, 3, 4)]),
-    24: dict(body=(1, 2, 22, 20, 3), front=17, led=(17, 18, 4, 2),
-             tiles=[("blue", 3, 4, 8, 12), ("orange", 12, 4, 9, 6), ("purple", 12, 11, 4, 5), ("green", 17, 11, 4, 5)]),
-    32: dict(body=(1, 3, 30, 26, 4), front=23, led=(23, 25, 5, 2),
-             tiles=[("blue", 4, 6, 11, 15), ("orange", 16, 6, 12, 7), ("purple", 16, 14, 6, 7),
-                    ("green", 23, 14, 5, 4), ("pink", 23, 19, 5, 2)]),
+    16: dict(tiles=(3, 4, 1, 5, 2, 6, 4, .5), basket=(1.5, 7, 14.5, 1.5, 1)),
+    20: dict(tiles=(4, 5, 1, 6, 3, 7, 5, .75), basket=(2.5, 9, 17.5, 2, 1)),
+    24: dict(tiles=(5, 5, 2, 7, 3, 9, 5, 1), basket=(3, 10, 21, 2.5, 2)),
+    32: dict(tiles=(7, 7, 2, 9, 4, 12, 7, 1.5), basket=(4, 14, 28, 3, 2)),
 }
 
 
-def small(n):
-    s = SMALL[n]
-    x, y, w, h, r = s["body"]
-    fr = s["front"]
-    b = [
-        f'<clipPath id="o"><rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}"/></clipPath>'
-        f'<clipPath id="i"><rect x="{x + 1}" y="{y + 1}" width="{w - 2}" height="{h - 2}" rx="{max(r - 1, .5)}"/></clipPath>',
-        f'<g clip-path="url(#o)"><rect x="{x}" y="{y}" width="{w}" height="{fr - y}" fill="{OUTLINE_LID}"/>'
-        f'<rect x="{x}" y="{fr}" width="{w}" height="{y + h - fr}" fill="{OUTLINE_FRONT}"/></g>',
-        f'<g clip-path="url(#i)"><rect x="{x}" y="{y}" width="{w}" height="{fr - y}" fill="{LID}"/>'
-        f'<rect x="{x}" y="{fr}" width="{w}" height="{y + h - fr}" fill="{FRONT}"/></g>',
-    ]
-    for c, tx, ty, tw, th in s["tiles"]:
-        b.append(f'<rect x="{tx}" y="{ty}" width="{tw}" height="{th}" fill="{C[c]}"/>')
-    lx, ly, lw, lh = s["led"]
-    b.append(f'<rect x="{lx}" y="{ly}" width="{lw}" height="{lh}" rx="{lh / 2 if lh > 1 else 0}" fill="{LED}"/>')
-    return svg(n, "".join(b))
-
-
-# --------------------------------------------------------------------------- any size
 def icon(n):
-    """The icon on an n-pixel grid. Proportions come from the 256 px master."""
+    """The mark on an n-pixel grid: the app icon."""
     if n in SMALL:
-        return small(n)
+        s = SMALL[n]
+        bx, top, bottom, r, line = s["basket"]
+        return svg(n, tiles(*s["tiles"]) + basket(n, bx, top, bx, bottom, r, line, BASKET_SMALL))
     k = n / 256
-    R = lambda v: round(v * k)
-    # body x 16-240, y 28-228; the front panel starts at 196
-    bx0, bx1, by0, by1, fy = R(16), n - R(16), R(28), R(228), R(196)
-    br = 24 * k
-    # treemap inside the lid: inset 14, gap 8
-    g = max(1, R(8))
-    ins = max(2, R(14))
-    x0, x1, y0, y1 = bx0 + ins, bx1 - ins, by0 + ins, fy - ins
-    xa = x0 + round((x1 - x0 - g) * .489)            # documents | the rest
-    ya = y0 + round((y1 - y0 - g) * .485)            # pictures / the rest
-    xb = xa + g + round((x1 - xa - 2 * g) * .545)    # video | code and audio
-    yb = ya + g + round((y1 - ya - 2 * g) * .6)      # code / audio
-    tiles = [("blue", x0, y0, xa, y1), ("orange", xa + g, y0, x1, ya), ("purple", xa + g, ya + g, xb, y1)]
-    if y1 - (yb + g) >= 2:
-        tiles += [("green", xb + g, ya + g, x1, yb), ("pink", xb + g, yb + g, x1, y1)]
-    else:
-        tiles += [("green", xb + g, ya + g, x1, y1)]
-    tr = max(.5, round(6 * k * 2) / 2)
-    # activity light, right-aligned with the treemap, centred in the front panel
-    lw, lh = max(3, R(24)), max(1, R(8))
-    lx, ly = x1 - R(4) - lw, round((fy + by1) / 2 - lh / 2)
+    gap = max(1, round(GAP * k))
+    width, height = round((NARROW + GAP + WIDE) * k), round((TALL + GAP + SHORT) * k)
+    narrow, tall = max(1, round(NARROW * k)), max(1, round(TALL * k))
+    x0, y0 = (n - width) // 2, round(Y0 * k)
+    line = max(1.5, round(LINE * k * 2) / 2) if n < 96 else LINE * k
+    bottom = round(BOTTOM_Y * k - line / 2) + line / 2     # bottom line on whole pixels
+    body = tiles(x0, narrow, gap, width - narrow - gap, y0, tall, height - tall - gap, max(.5, round(TILE_R * k * 2) / 2))
+    body += basket(n, ARM_TOP_X * k, ARM_TOP_Y * k, ARM_BOTTOM_X * k, bottom, CORNER_R * k, line, BASKET)
+    return svg(n, body)
 
-    sw = 1.5 * k if n >= 170 else 1                  # outline width
-    oa = .22 if n >= 96 else .3 if n >= 48 else .4    # outline opacity
-    fx = n >= 48                                      # shadow and highlights
 
-    defs = "".join(
-        f'<linearGradient id="t-{c}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{shade(C[c], .08)}"/>'
-        f'<stop offset="1" stop-color="{shade(C[c], -.06)}"/></linearGradient>' for c, *_ in tiles)
-    defs += (
-        '<linearGradient id="lid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/>'
-        '<stop offset="1" stop-color="#e9ebee"/></linearGradient>'
-        '<linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7d838c"/>'
-        '<stop offset="1" stop-color="#555a62"/></linearGradient>'
-        f'<clipPath id="body"><rect x="{bx0}" y="{by0}" width="{bx1 - bx0}" height="{by1 - by0}" rx="{num(br)}"/></clipPath>')
-    if fx:
-        defs += ('<filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">'
-                 f'<feDropShadow dx="0" dy="{num(6 * k)}" stdDeviation="{num(6 * k)}" flood-color="#000" flood-opacity=".22"/>'
-                 f'<feDropShadow dx="0" dy="{num(max(.5, k))}" stdDeviation="{num(max(.5, 1.2 * k))}" flood-color="#000" flood-opacity=".16"/>'
-                 '</filter>')
-    b = [f'<rect x="{bx0}" y="{by0}" width="{bx1 - bx0}" height="{by1 - by0}" rx="{num(br)}" fill="url(#front)"'
-         + (' filter="url(#shadow)"/>' if fx else '/>'),
-         f'<g clip-path="url(#body)"><rect x="{bx0}" y="{by0}" width="{bx1 - bx0}" height="{fy - by0}" fill="url(#lid)"/>'
-         + (f'<rect x="{bx0}" y="{fy}" width="{bx1 - bx0}" height="{num(max(1, 2 * k))}" fill="#fff" fill-opacity=".22"/>' if fx else '')
-         + '</g>']
-    for c, ax, ay, zx, zy in tiles:
-        b.append(f'<rect x="{ax}" y="{ay}" width="{zx - ax}" height="{zy - ay}" rx="{num(tr)}" fill="url(#t-{c})"/>')
-        if n >= 64:
-            hw = max(1, 1.5 * k)
-            b.append(f'<rect x="{num(ax + hw / 2)}" y="{num(ay + hw / 2)}" width="{num(zx - ax - hw)}" height="{num(zy - ay - hw)}" '
-                     f'rx="{num(max(0, tr - hw / 2))}" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="{num(hw)}"/>')
-    b.append(f'<rect x="{lx}" y="{ly}" width="{lw}" height="{lh}" rx="{num(lh / 2)}" fill="{LED}"/>')
-    b.append(f'<rect x="{num(bx0 + sw / 2)}" y="{num(by0 + sw / 2)}" width="{num(bx1 - bx0 - sw)}" height="{num(by1 - by0 - sw)}" '
-             f'rx="{num(br - sw / 2)}" fill="none" stroke="#000" stroke-opacity="{oa}" stroke-width="{num(sw)}"/>')
-    return svg(n, "".join(b), defs)
+def master(color):
+    """The mark in 256 px master units, unsnapped, for drawing at any scale."""
+    return (tiles(X0, NARROW, GAP, WIDE, Y0, TALL, SHORT, TILE_R)
+            + basket(256, ARM_TOP_X, ARM_TOP_Y, ARM_BOTTOM_X, BOTTOM_Y, CORNER_R, LINE, color))
+
+
+def tile(n, dark=False):
+    """The mark on its rounded tile, as in the brand lockup."""
+    k = n / 256
+    pad = 8 * k                                     # room for the shadow
+    p = n - 2 * pad
+    # In the design the mark is 72% of the tile's width and sits 0.9% below its centre.
+    s = 0.7176 * p / (MARK_RIGHT - MARK_LEFT)
+    cx, cy = n / 2, n / 2 + 0.0086 * p
+    fill, edge = ("#2a2d34", "rgba(255,255,255,.1)") if dark else ("#ffffff", "rgba(0,0,0,.07)")
+    defs = ""
+    shadow = ""
+    if n >= 64:
+        defs = ('<filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">'
+                f'<feDropShadow dx="0" dy="{num(4 * k)}" stdDeviation="{num(5 * k)}" flood-color="#000" flood-opacity=".10"/>'
+                f'<feDropShadow dx="0" dy="{num(k)}" stdDeviation="{num(k)}" flood-color="#000" flood-opacity=".08"/></filter>')
+        shadow = ' filter="url(#shadow)"'
+    sw = max(1, 1.5 * k)
+    body = (f'<rect x="{num(pad)}" y="{num(pad)}" width="{num(p)}" height="{num(p)}" rx="{num(.225 * p)}" fill="{fill}"{shadow}/>'
+            f'<rect x="{num(pad + sw / 2)}" y="{num(pad + sw / 2)}" width="{num(p - sw)}" height="{num(p - sw)}" '
+            f'rx="{num(.225 * p - sw / 2)}" fill="none" stroke="{edge}" stroke-width="{num(sw)}"/>'
+            f'<g transform="translate({num(cx - 128 * s)} {num(cy - 128 * s)}) scale({num(s)})">'
+            f'{master(BASKET_ON_DARK_TILE if dark else BASKET_ON_TILE)}</g>')
+    return svg(n, body, defs)
 
 
 # --------------------------------------------------------------------------- lockup
-FONT = pathlib.Path(r"C:\Windows\Fonts\SegUIVar.ttf")
+INTER = ROOT / "node_modules" / "@fontsource-variable" / "inter" / "files" / "inter-latin-wght-normal.woff2"
+WEIGHT = 680   # the design's stroke is 18% of the cap height: between Inter SemiBold and Bold
 
 
-def wordmark(text="WinBS"):
-    """The name in Segoe UI Variable Display Semibold, as one SVG path in font units."""
+def wordmark(text="Sift"):
+    """The name in Inter, as one SVG path in font units."""
+    try:
+        import brotli  # noqa: F401  (fontTools needs it to read WOFF2)
+    except ImportError:
+        raise SystemExit("Install brotli (pip install brotli) to read the Inter font.")
     from fontTools.ttLib import TTFont
     from fontTools.varLib.instancer import instantiateVariableFont
     from fontTools.pens.svgPathPen import SVGPathPen
     from fontTools.pens.transformPen import TransformPen
     from fontTools.pens.boundsPen import BoundsPen
 
-    src = TTFont(FONT)
-    del src["GPOS"]  # the instancer cannot rebuild this font's GPOS; the name has no kerned pairs
-    f = instantiateVariableFont(src, {"wght": 600, "opsz": 36})
+    f = instantiateVariableFont(TTFont(INTER), {"wght": WEIGHT})
     cmap, gs, hmtx = f.getBestCmap(), f.getGlyphSet(), f["hmtx"]
     names = [cmap[ord(ch)] for ch in text]
     d, x = [], 0
@@ -173,16 +168,18 @@ def wordmark(text="WinBS"):
     return " ".join(d), f["OS/2"].sCapHeight, first.bounds[0], ink_right
 
 
-def lockup(text_fill):
+def lockup(dark=False):
+    """The tile and the name, as in the design: caps 52% of the tile, 23% of it apart."""
     d, cap, ink_left, ink_right = wordmark()
-    s = 92 / cap                    # cap height is 46% of the drive's 200 px body
-    tx = 240 + 30 - ink_left * s    # 30 px after the drive's right edge
-    ty = 128 + cap * s / 2          # caps centred on the drive body
+    plate = 240                                   # tile(256) is 240 px plus its shadow room
+    s = 0.518 * plate / cap
+    tx = 248 + 0.228 * plate - ink_left * s
+    ty = 128 + cap * s / 2                        # caps centred on the tile
     w = round(tx + ink_right * s + 16)
-    mark = icon(256).replace("<svg ", '<svg x="0" y="0" ', 1).strip()
+    mark = tile(256, dark).replace("<svg ", '<svg x="0" y="0" ', 1).strip()
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="256" viewBox="0 0 {w} 256">'
-            f'<title>WinBS</title>{mark}'
-            f'<path transform="translate({tx:.2f} {ty:.2f}) scale({s:.5f})" fill="{text_fill}" d="{d}"/></svg>\n')
+            f'<title>Sift</title>{mark}'
+            f'<path transform="translate({tx:.2f} {ty:.2f}) scale({s:.5f})" fill="{"#ffffff" if dark else INK}" d="{d}"/></svg>\n')
 
 
 # --------------------------------------------------------------------------- rendering
@@ -194,18 +191,30 @@ def browser():
     raise SystemExit("Chrome or Edge is needed to rasterise the icons.")
 
 
+def font_css():
+    """Inter for the installer and social preview text, inlined so the page needs no files."""
+    if not INTER.exists():
+        raise SystemExit("Run pnpm install first: the Inter font comes from node_modules.")
+    data = base64.b64encode(INTER.read_bytes()).decode()
+    return f"@font-face{{font-family:'Inter';src:url(data:font/woff2;base64,{data}) format('woff2');font-weight:100 900}}"
+
+
 def shoot(body, width, height, files=None):
     """Screenshot an HTML body at 1 device pixel per CSS pixel on a transparent page.
-    files: extra files (name -> text) next to the page; icon-<n>.svg can be used for any n."""
+    files: extra files (name -> text) next to the page; icon-<n>.svg and tile-<n>.svg can be
+    used for any n."""
     files = dict(files or {})
     for n in {int(m) for m in re.findall(r"icon-(\d+)\.svg", body)}:
         files.setdefault(f"icon-{n}.svg", icon(n))
+    for n in {int(m) for m in re.findall(r"tile-(\d+)\.svg", body)}:
+        files.setdefault(f"tile-{n}.svg", tile(n))
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         tmp = pathlib.Path(tmp)
         for name, text in files.items():
             (tmp / name).write_text(text, encoding="utf-8")
+        style = f"<style>{font_css()}</style>" if "Inter" in body else ""
         (tmp / "page.html").write_text(
-            f'<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0">{body}</body></html>',
+            f'<!doctype html><html><head><meta charset="utf-8">{style}</head><body style="margin:0">{body}</body></html>',
             encoding="utf-8")
         shot = tmp / "shot.png"
         subprocess.run([browser(), "--headless=new", "--disable-gpu", "--hide-scrollbars", "--disable-lcd-text",
@@ -253,6 +262,13 @@ def write_ico(path, images):
 
 
 # --------------------------------------------------------------------------- artwork
+def shade(hex_, dl):
+    r, g, b = (int(hex_[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    h, l, s = colorsys.rgb_to_hls(r, g, b)
+    r, g, b = colorsys.hls_to_rgb(h, max(0, min(1, l + dl)), s)
+    return "#%02x%02x%02x" % tuple(round(v * 255) for v in (r, g, b))
+
+
 # Treemap colours (light theme) from src/index.css.
 CAT = dict(video="#aa50d9", audio="#fa3fad", image="#fc7d07", document="#1a78ff", archive="#d9c101",
            executable="#e6182c", code="#11b500", data="#109db4", system="#843d08", other="#bebebe")
@@ -265,8 +281,7 @@ DISK = [
     [("data", 3), ("archive", 2), ("other", 1)],
     [("document", 2), ("other", 2)],
 ]
-SANS = "'Segoe UI Variable Text','Segoe UI',sans-serif"
-DISPLAY = "'Segoe UI Variable Display','Segoe UI',sans-serif"
+FONT = "'Inter',sans-serif"
 
 
 def squarify(values, x, y, w, h):
@@ -303,41 +318,41 @@ def treemap(w, h, group_gap=8, gap=3, radius=4, folders=None, files=None):
     groups = sorted(([g, sum(v for _, v in g)] for g in groups), key=lambda g: -g[1])[:folders]
     defs = "".join(f'<linearGradient id="tm-{c}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{shade(v, .06)}"/>'
                    f'<stop offset="1" stop-color="{shade(v, -.05)}"/></linearGradient>' for c, v in CAT.items())
-    tiles = []
+    rects = []
     for (gx, gy, gw, gh), (leaves, _) in zip(squarify([t for _, t in groups], 0, 0, w, h), groups):
         gx, gy, gw, gh = gx + group_gap / 2, gy + group_gap / 2, gw - group_gap, gh - group_gap
         for (x, y, tw, th), (cat, _) in zip(squarify([v for _, v in leaves], gx, gy, gw, gh), leaves):
-            tiles.append(f'<rect x="{x + gap / 2:.1f}" y="{y + gap / 2:.1f}" width="{max(0, tw - gap):.1f}" '
+            rects.append(f'<rect x="{x + gap / 2:.1f}" y="{y + gap / 2:.1f}" width="{max(0, tw - gap):.1f}" '
                          f'height="{max(0, th - gap):.1f}" rx="{radius}" fill="url(#tm-{cat})"/>')
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" style="display:block">'
-            f'<defs>{defs}</defs>{"".join(tiles)}</svg>')
+            f'<defs>{defs}</defs>{"".join(rects)}</svg>')
 
 
 def nsis_header():
     """150 x 57, left of the installer's page title, on the window's white."""
     return shoot(f'''<div style="position:relative;width:150px;height:57px;background:#fff">
 <img src="icon-40.svg" style="position:absolute;left:10px;top:9px;width:40px;height:40px">
-<div style="position:absolute;left:56px;top:0;height:57px;display:flex;align-items:center;
-font:600 21px {DISPLAY};color:#1a1a1a">WinBS</div></div>''', 150, 57)
+<div style="position:absolute;left:57px;top:0;height:57px;display:flex;align-items:center;
+font:{WEIGHT} 23px {FONT};letter-spacing:-.02em;color:{INK}">Sift</div></div>''', 150, 57)
 
 
 def nsis_sidebar():
     """164 x 314, beside the installer's Welcome and Finish pages."""
     return shoot(f'''<div style="position:relative;width:164px;height:314px;background:#eef1f5;overflow:hidden">
 <img src="icon-80.svg" style="position:absolute;left:42px;top:44px;width:80px;height:80px">
-<div style="position:absolute;left:0;right:0;top:132px;text-align:center;font:600 24px {DISPLAY};color:#1a1a1a">WinBS</div>
+<div style="position:absolute;left:0;right:0;top:130px;text-align:center;font:{WEIGHT} 27px {FONT};letter-spacing:-.02em;color:{INK}">Sift</div>
 <div style="position:absolute;left:-5px;top:198px">{treemap(174, 124, group_gap=6, gap=3, radius=3, folders=4, files=3)}</div>
 </div>''', 164, 314)
 
 
 def social_preview():
     """1280 x 640 for the GitHub repository's social preview."""
-    return shoot(f'''<div style="position:relative;width:1280px;height:640px;background:#f3f3f3;overflow:hidden">
+    return shoot(f'''<div style="position:relative;width:1280px;height:640px;background:#f5f5f7;overflow:hidden">
 <div style="position:absolute;left:88px;top:0;bottom:0;width:600px;display:flex;flex-direction:column;justify-content:center">
-<img src="icon-144.svg" style="width:144px;height:144px;margin-left:-9px">
-<div style="font:600 112px/1 {DISPLAY};color:#1a1a1a;margin-top:14px;letter-spacing:-1px">WinBS</div>
-<div style="font:400 32px/1.3 {SANS};color:#3d3d3d;margin-top:22px">Storage analysis for Windows 10 and 11</div>
-<div style="font:400 21px/1.4 {SANS};color:#5c5c5c;margin-top:14px">Disk Analyzer · Junk Cleaner · Large Files · Duplicates · Startup</div>
+<img src="tile-160.svg" style="width:160px;height:160px;margin-left:-5px">
+<div style="font:{WEIGHT} 120px/1 {FONT};color:{INK};margin-top:18px;letter-spacing:-.025em">Sift</div>
+<div style="font:400 32px/1.3 {FONT};color:#3d3f45;margin-top:24px;letter-spacing:-.01em">Storage analysis for Windows 10 and 11</div>
+<div style="font:400 21px/1.4 {FONT};color:#5c5f66;margin-top:14px">Disk Analyzer · Junk Cleaner · Apps · Duplicates · Startup</div>
 </div>
 <div style="position:absolute;left:712px;top:84px;width:640px;height:640px;box-sizing:border-box;padding:14px;
 background:#fff;border-radius:18px;box-shadow:0 10px 40px rgba(0,0,0,.14),0 0 0 1px rgba(0,0,0,.06)">
@@ -361,24 +376,23 @@ def main():
     brand.mkdir(parents=True, exist_ok=True)
     im = render(ICO + ICNS + list(PNGS.values()) + APP)
 
-    (icons / "winbs.svg").write_text(icon(256), encoding="utf-8")
+    (icons / "sift.svg").write_text(icon(256), encoding="utf-8")
     write_ico(icons / "icon.ico", {n: im[n] for n in ICO})
     im[1024].save(icons / "icon.icns", append_images=[im[n] for n in ICNS if n != 1024])
     for name, n in PNGS.items():
         im[n].save(icons / name, optimize=True)
     for n in APP:
         im[n].save(public / f"icon-{n}.png", optimize=True)
-    if not FONT.exists():
-        raise SystemExit("Segoe UI Variable is needed for the name; the icons were written, the rest was not.")
-    (brand / "winbs-lockup.svg").write_text(lockup("#1a1a1a"), encoding="utf-8")
-    (brand / "winbs-lockup-dark.svg").write_text(lockup("#ffffff"), encoding="utf-8")
+    (brand / "sift-lockup.svg").write_text(lockup(), encoding="utf-8")
+    (brand / "sift-lockup-dark.svg").write_text(lockup(dark=True), encoding="utf-8")
     nsis_header().convert("RGB").save(icons / "nsis-header.bmp")      # NSIS takes 24-bit BMP only
     nsis_sidebar().convert("RGB").save(icons / "nsis-sidebar.bmp")
     social_preview().convert("RGB").save(brand / "social-preview.png", optimize=True)
 
     site = ROOT / "site" / "assets"
     site.mkdir(parents=True, exist_ok=True)
-    (site / "winbs.svg").write_text(icon(256), encoding="utf-8")
+    (site / "sift.svg").write_text(icon(256), encoding="utf-8")
+    (site / "sift-tile.svg").write_text(tile(256), encoding="utf-8")
     im[64].save(site / "icon-64.png", optimize=True)
     im[256].save(site / "icon-256.png", optimize=True)
     (site / "social-preview.png").write_bytes((brand / "social-preview.png").read_bytes())

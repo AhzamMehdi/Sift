@@ -1,7 +1,7 @@
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/winbs-lockup-dark.svg">
-    <img alt="Sift" src="docs/brand/winbs-lockup.svg" height="64">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/sift-lockup-dark.svg">
+    <img alt="Sift" src="docs/brand/sift-lockup.svg" height="64">
   </picture>
 </h1>
 
@@ -226,14 +226,15 @@ The installer is not code-signed yet, so SmartScreen warns on first run.
 Updates are for signed-in VORP users: Sift asks `projectvorp.com/api/winbs/update/...`
 with the user's VORP token (Help > Check for updates, and quietly after sign-in). Signed-out
 copies keep working, they just don't update. Every package is checked against the public key
-in `tauri.conf.json` before it is installed.
+in `tauri.conf.json` before it is installed. VORP's server routes and the release names
+below still use `winbs`, the app's old name, until the server changes them.
 
 To release version X.Y.Z:
 
 1. Bump `version` in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
-2. Build with the signing key (kept off the repo, e.g. `~/.tauri/winbs-updater.key`; back it
+2. Build with the signing key (kept off the repo, e.g. `~/.tauri/sift-updater.key`; back it
    up, a lost key means installed copies can never update again):
-   `TAURI_SIGNING_PRIVATE_KEY=~/.tauri/winbs-updater.key TAURI_SIGNING_PRIVATE_KEY_PASSWORD= pnpm tauri build`
+   `TAURI_SIGNING_PRIVATE_KEY=~/.tauri/sift-updater.key TAURI_SIGNING_PRIVATE_KEY_PASSWORD= pnpm tauri build`
 3. Upload `Sift_X.Y.Z_x64-setup.exe` to a release tagged `winbs-vX.Y.Z` in
    Project-VORP/vorp-releases, published with `--latest=false` so it never becomes VORP's
    latest release.
@@ -252,7 +253,7 @@ with `python -m http.server -d site` and open http://localhost:8000.
   API; until there is one, or if the API can't be reached, they open the Releases page.
 - `site/assets/` holds copies of the icon and social preview, written by `scripts/icons.py`.
 - Pushes to the default branch that change `site/` publish it to GitHub Pages at
-  https://ahzammehdi.github.io/WinBS/ (`.github/workflows/pages.yml`). One-time setup: the
+  https://ahzammehdi.github.io/Sift/ (`.github/workflows/pages.yml`). One-time setup: the
   repository must be public, and Settings > Pages > Source must be "GitHub Actions".
 
 ## Architecture

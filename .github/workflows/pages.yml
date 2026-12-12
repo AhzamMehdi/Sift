@@ -1,4 +1,4 @@
-# Publishes the website in site/ to GitHub Pages: https://ahzammehdi.github.io/WinBS/
+# Publishes the website in site/ to GitHub Pages: https://ahzammehdi.github.io/Sift/
 #
 # Runs when site/ changes on the default branch, or by hand (Actions > Website > Run workflow).
 # One-time setup: the repository must be public (Pages on a private repository needs a paid

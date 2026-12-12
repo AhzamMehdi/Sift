@@ -249,6 +249,7 @@ pub async fn vorp_report_usage(vorp: State<'_, VorpState>, state: State<'_, AppS
             "scannedBytes": scanned_bytes,
             "lastScanAt": last_scan_at,
         });
+        // VORP's server still names this route after the app's old name, WinBS.
         match call("POST", "/winbs/usage", Some(&session.token), Some(body)) {
             Ok(_) => {}
             Err(Failure::Status(code, msg)) => tracing::warn!(code, %msg, "usage report refused"),
