@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Logo exports kept locally (the app icons come from scripts/icons.py)
+/WinBS logo.pdf
+/WinBS logo@2x.png
