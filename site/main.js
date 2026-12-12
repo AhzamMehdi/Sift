@@ -127,6 +127,7 @@ function prepare(node, parentPath) {
 }
 prepare(SCAN, null);
 SCAN.files = SCAN.children.reduce((s, c) => s + (c.kind === "file" ? 1 : c.files), 0);
+SCAN.folders = SCAN.children.reduce((s, c) => s + (c.kind === "dir" ? 1 + c.folders : 0), 0);
 
 // ---------------------------------------------------------------------------- formatting
 
@@ -328,6 +329,7 @@ function exampleWindow() {
   const legendEl = document.getElementById("legend");
   const statusMain = document.getElementById("status-main");
   const statusScan = document.getElementById("status-scan");
+  const statusSize = document.getElementById("status-size");
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   let nodes = [];
@@ -337,14 +339,19 @@ function exampleWindow() {
   let highlight = null;
   let shown = Infinity; // how many nodes the opening scan has reached
 
-  // Tree list: the top-level items of C:, largest first.
+  // Tree list: the scanned folder, expanded, with its items largest first. The root is
+  // named by its full path, as in the app.
+  const CHEV_DOWN = '<svg viewBox="0 0 8 8" width="8" height="8"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const CHEV_RIGHT = '<svg viewBox="0 0 8 8" width="8" height="8"><path d="M2.5 1l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const rows = new Map();
-  for (const c of SCAN.children) {
+  for (const c of [SCAN, ...SCAN.children]) {
+    const root = c === SCAN;
     const tr = document.createElement("tr");
+    if (!root) tr.className = "child";
     const isDir = c.kind === "dir";
     const name = document.createElement("td");
-    name.innerHTML = `<span class="chev">${isDir ? "›" : ""}</span><span class="${isDir ? "ico-folder" : "ico-file"}"></span>`;
-    name.append(document.createTextNode(c.name));
+    name.innerHTML = `<span class="chev">${root ? CHEV_DOWN : isDir ? CHEV_RIGHT : ""}</span><span class="${isDir ? "ico-folder" : "ico-file"}"></span>`;
+    name.append(document.createTextNode(root ? SCAN.path : c.name));
     const sizeTd = document.createElement("td");
     sizeTd.textContent = formatBytes(c.size);
     const pct = document.createElement("td");
@@ -360,30 +367,41 @@ function exampleWindow() {
     rows.set(c, tr);
   }
 
-  // Legend: one chip per type; a click isolates that type, as in the app.
+  // Legend: one chip per type in this folder, with its size and share; a click isolates
+  // that type, as in the app.
   const chips = new Map();
-  for (const [type, label] of Object.entries(TYPES)) {
+  const note = document.createElement("span");
+  note.className = "legend-note";
+  const NOTE = "Folders take the colour of their largest type. Click a type to highlight it.";
+  note.textContent = NOTE;
+  for (const { type, bytes } of SCAN.shares) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "chip";
     b.setAttribute("aria-pressed", "false");
     b.innerHTML = `<span class="swatch" style="background:var(--cat-${type})"></span>`;
-    b.append(document.createTextNode(label));
+    const num = document.createElement("span");
+    num.className = "num";
+    num.textContent = `${formatBytes(bytes)} · ${percent(bytes, SCAN.size)}`;
+    b.append(document.createTextNode(TYPES[type]), num);
     b.addEventListener("click", () => {
       highlight = highlight === type ? null : type;
       for (const [t, el] of chips) {
         el.setAttribute("aria-pressed", String(t === highlight));
         el.classList.toggle("dim", highlight != null && t !== highlight);
       }
+      note.textContent = highlight ? `Showing ${TYPES[highlight].toLowerCase()}; folders fill by their share. Click again to clear.` : NOTE;
       draw();
     });
     legendEl.append(b);
     chips.set(type, b);
   }
+  legendEl.append(note);
 
   function select(n) {
     selected = n;
-    for (const [c, tr] of rows) tr.classList.toggle("selected", c === n || c === n?.parent);
+    const row = rows.has(n) ? n : n?.parent;
+    for (const [c, tr] of rows) tr.classList.toggle("selected", c === row);
     draw();
   }
 
@@ -589,9 +607,12 @@ function exampleWindow() {
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
 
   // The status bar, and the one animation on the page: the scan that fills the map.
-  const done = `${formatBytes(SCAN.size)} in ${formatCount(SCAN.files)} files`;
+  const finish = () => {
+    statusScan.textContent = `${formatCount(SCAN.files)} files, ${formatCount(SCAN.folders)} folders`;
+    statusSize.textContent = `${formatBytes(SCAN.size)} scanned on ${new Date().toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}`;
+  };
   if (reduceMotion) {
-    statusScan.textContent = done;
+    finish();
     return;
   }
   shown = 0;
@@ -611,7 +632,7 @@ function exampleWindow() {
     shown = Infinity;
     statusMain.classList.remove("scanning");
     statusMain.lastChild.textContent = "Ready";
-    statusScan.textContent = done;
+    finish();
     draw();
   };
   // Wait a beat so the page has painted before the scan starts.

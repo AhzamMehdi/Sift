@@ -2,7 +2,8 @@
   WinBS website.
   The page is set in Segoe UI Variable, on Windows 11 Mica grey, and the only strong colour
   is the treemap's file-type palette. Everything inside .win copies the app's own tokens
-  and metrics (src/index.css) so the example window looks like the real one.
+  and metrics (src/index.css with src/vorp-theme.css over it) so the example window looks
+  like the real one.
 */
 
 :root {
@@ -318,10 +319,74 @@ p {
 
 /* ---------------------------------------------------------------- example window (app metrics) */
 
+/* The app is set in Inter (src/vorp-theme.css), and so is the window. Inter is under the
+   SIL Open Font License: assets/fonts/Inter-LICENSE.txt. */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("assets/fonts/inter-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* The app's VORP tokens (src/vorp-theme.css), scoped to the window and its tooltip so the
+   page around them keeps its own. */
+.win,
+.tooltip {
+  --app-font: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --app-accent: #2563eb;
+  --chrome: #f5f5f3;
+  --pane: #ffffff;
+  --line: #ececea;
+  --line-strong: #dcdcd8;
+  --text: #161616;
+  --text-2: #5f5f5c;
+  --text-3: #9a9a96;
+  --text-disabled: #a6a6a6;
+  --hot: #ebebe8;
+  --hot-pressed: #e2e2de;
+  --row-hover: #f6f6f4;
+  --row-select: #e8efff;
+  --control: #ffffff;
+  --tooltip: #ffffff;
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.05);
+  --tab-on-bg: #161616;
+  --tab-on-fg: #ffffff;
+  --tm-gap: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  .win,
+  .tooltip {
+    --app-accent: #3b82f6;
+    --chrome: #141414;
+    --pane: #1c1c1c;
+    --line: rgba(255, 255, 255, 0.07);
+    --line-strong: rgba(255, 255, 255, 0.13);
+    --text: #f4f4f4;
+    --text-2: rgba(255, 255, 255, 0.62);
+    --text-3: rgba(255, 255, 255, 0.4);
+    --text-disabled: rgba(255, 255, 255, 0.28);
+    --hot: rgba(255, 255, 255, 0.07);
+    --hot-pressed: rgba(255, 255, 255, 0.1);
+    --row-hover: rgba(255, 255, 255, 0.04);
+    --row-select: rgba(59, 130, 246, 0.2);
+    --control: rgba(255, 255, 255, 0.05);
+    --tooltip: #262626;
+    --shadow: 0 16px 40px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.07);
+    --tab-on-bg: #ffffff;
+    --tab-on-fg: #141414;
+    --tm-folder: #2b2b2b;
+    --tm-header: #222222;
+    --tm-gap: #1c1c1c;
+  }
+}
+
 .win {
   display: flex;
   flex-direction: column;
-  height: clamp(560px, 74vh, 680px);
+  height: clamp(600px, 80vh, 740px);
   background: var(--chrome);
   border: 1px solid var(--window-stroke);
   border-right: 0;
@@ -329,11 +394,14 @@ p {
   box-shadow: var(--window-shadow);
   overflow: hidden;
   color: var(--text);
-  font: 12px/1.3 var(--small);
+  font: 13px/18px var(--app-font);
+  letter-spacing: -0.005em;
   cursor: default;
   user-select: none;
+  container: win / inline-size;
 }
 
+/* Native title bar */
 .win-title {
   display: flex;
   align-items: center;
@@ -341,6 +409,8 @@ p {
   height: 32px;
   flex: none;
   padding-left: 12px;
+  font: 12px/1 var(--small);
+  letter-spacing: 0;
 }
 .caption-buttons {
   display: flex;
@@ -353,65 +423,50 @@ p {
   padding: 11px 18px;
 }
 
+/* Menu bar */
 .win-menu {
-  display: flex;
-  height: 22px;
-  flex: none;
-  align-items: center;
-  padding: 0 2px;
-}
-.win-menu span {
-  padding: 2px 8px;
-}
-
-.win-tabs {
-  display: flex;
-  align-items: flex-end;
-  flex: none;
-  padding: 4px 6px 0;
-  border-bottom: 1px solid var(--line-strong);
-  overflow: hidden;
-}
-.win-tabs span {
-  display: flex;
-  align-items: center;
-  height: 24px;
-  padding: 0 11px;
-  border: 1px solid transparent;
-  border-bottom: none;
-  border-radius: 4px 4px 0 0;
-  margin-bottom: -1px;
-  color: var(--text-2);
-  white-space: nowrap;
-}
-.win-tabs .on {
-  height: 26px;
-  background: var(--pane);
-  border-color: var(--line-strong);
-  color: var(--text);
-}
-
-.win-toolbar {
   display: flex;
   align-items: center;
   gap: 2px;
-  min-height: 34px;
+  height: 34px;
   flex: none;
-  padding: 3px 6px;
-  border-bottom: 1px solid var(--line);
+  padding: 0 10px;
+}
+.win-menu span {
+  display: flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--text-2);
+}
+
+/* Toolbar */
+.win-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 46px;
+  flex: none;
+  padding: 6px 14px;
   white-space: nowrap;
   overflow: hidden;
 }
 .tb {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 8px;
-  border-radius: 4px;
+  gap: 7px;
+  height: 32px;
+  flex: none;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-weight: 500;
 }
 .tb.icon {
-  padding: 0 5px;
+  padding: 0 8px;
+}
+.tb.off {
+  color: var(--text-disabled);
 }
 .tb .drop {
   margin-left: -2px;
@@ -419,95 +474,196 @@ p {
 }
 .tb-sep {
   width: 1px;
-  height: 20px;
+  height: 18px;
+  flex: none;
   margin: 0 5px;
   background: var(--line-strong);
-  flex: none;
+  opacity: 0.6;
 }
-.address,
+.tb-label {
+  flex: none;
+  padding: 0 4px 0 2px;
+  color: var(--text-2);
+}
+.combo,
 .search {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 8px;
+  justify-content: space-between;
+  gap: 8px;
+  height: 32px;
+  flex: none;
+  padding: 0 10px;
   background: var(--control);
-  border: 1px solid var(--line);
-  border-bottom-color: var(--line-field);
-  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
   overflow: hidden;
 }
-.address {
-  flex: 1;
-  min-width: 0;
-  margin-left: 4px;
+.combo svg {
+  flex: none;
+  color: var(--text-2);
 }
-.address .crumb {
-  margin: 0 2px;
-  color: var(--text-3);
+.combo.picker {
+  flex: 0 1 230px;
+  min-width: 140px;
 }
 .search {
-  width: 200px;
-  flex: none;
-  justify-content: space-between;
-  margin-left: 6px;
+  width: 220px;
+  margin-left: auto;
   color: var(--text-3);
 }
 
-.win-list {
-  height: 135px;
+/* Tab strip: the WinBS face, then pill tabs */
+.win-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   flex: none;
+  padding: 2px 14px 10px;
+  overflow: hidden;
+}
+.win-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-right: 8px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.win-tabs span:not(.win-brand) {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  flex: none;
+  padding: 0 15px;
+  background: var(--control);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.win-tabs span.on {
+  background: var(--tab-on-bg);
+  border-color: var(--tab-on-bg);
+  color: var(--tab-on-fg);
+}
+
+/* The tab's page: a rounded card */
+.win-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  margin: 0 14px;
+  background: var(--pane);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.02);
+  overflow: hidden;
+}
+.win-address {
+  display: flex;
+  flex: none;
+  padding: 5px 6px;
+  background: var(--chrome);
+}
+.address {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 2px;
+  background: var(--pane);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.address svg {
+  flex: none;
+  margin: 0 4px;
+  color: var(--text-2);
+}
+.address .crumb {
+  padding: 0 5px;
+}
+.address .here {
+  font-weight: 600;
+}
+
+/* Tree list */
+.win-list {
+  flex: 0 1 162px; /* the header and four rows; shrinks first in a short window */
+  min-height: 98px;
   overflow: auto;
   background: var(--pane);
-  border-bottom: 1px solid var(--line);
+  border-top: 1px solid var(--line);
   scrollbar-width: thin;
 }
 .win-list table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   table-layout: fixed;
 }
 .win-list th {
   position: sticky;
   top: 0;
-  height: 25px;
-  padding: 0 8px;
+  z-index: 1;
+  height: 34px;
+  padding: 0 12px;
   background: var(--pane);
   border-right: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
-  color: var(--text-2);
-  font-weight: 400;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
   text-align: left;
 }
-.win-list th:nth-child(2) { width: 76px; text-align: right; }
-.win-list th:nth-child(3) { width: 132px; }
-.win-list th:nth-child(4) { width: 76px; text-align: right; }
-.win-list th:nth-child(5) { width: 124px; border-right: 0; }
+.win-list th:nth-child(2) { width: 88px; text-align: right; }
+.win-list th:nth-child(3) { width: 148px; }
+.win-list th:nth-child(4) { width: 88px; text-align: right; }
+.win-list th:nth-child(5) { width: 148px; border-right: 0; }
 .win-list td {
-  height: 22px;
-  padding: 0 8px;
+  height: 32px;
+  padding: 0 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.win-list td:first-child {
+  border-radius: 8px 0 0 8px;
+}
+.win-list td:last-child {
+  border-radius: 0 8px 8px 0;
 }
 .win-list td:nth-child(2),
 .win-list td:nth-child(4) {
   text-align: right;
-}
-.win-list td:nth-child(5) {
-  color: var(--text-2);
 }
 .win-list tbody tr:hover td {
   background: var(--row-hover);
 }
 .win-list tbody tr.selected td {
   background: var(--row-select);
-  box-shadow: inset 0 1px var(--row-select-line), inset 0 -1px var(--row-select-line);
 }
 .win-list .chev {
   display: inline-block;
-  width: 14px;
-  color: var(--text-3);
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+  vertical-align: -3px;
+  color: var(--text-2);
+}
+.win-list .chev svg {
+  margin: 4px;
+}
+.win-list .child td:first-child {
+  padding-left: 28px;
 }
 .ico-folder,
 .ico-file {
@@ -515,7 +671,7 @@ p {
   width: 16px;
   height: 16px;
   margin-right: 6px;
-  vertical-align: -4px;
+  vertical-align: -3px;
   background: center / 16px 16px no-repeat;
 }
 .ico-folder {
@@ -526,24 +682,35 @@ p {
 }
 .win-list .bar {
   display: inline-block;
-  width: 54px;
-  height: 8px;
+  width: 48px;
+  height: 10px;
   margin-right: 8px;
   vertical-align: -1px;
-  background: var(--line);
-  border-radius: 2px;
+  background: var(--pane);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
   overflow: hidden;
 }
 .win-list .bar span {
   display: block;
   height: 100%;
-  background: var(--accent);
+  background: var(--app-accent);
+  opacity: 0.75;
 }
 
+.win-split {
+  height: 5px;
+  flex: none;
+  background: var(--chrome);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+/* Treemap and its legend */
 .tm {
   position: relative;
   flex: 1;
-  min-height: 180px;
+  min-height: 140px;
   background: var(--tm-gap);
 }
 .tm canvas {
@@ -554,9 +721,11 @@ p {
 .legend {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 2px 4px;
   flex: none;
-  padding: 4px 6px;
+  padding: 3px 8px;
+  background: var(--chrome);
   border-top: 1px solid var(--line);
 }
 .chip {
@@ -583,6 +752,15 @@ p {
 .chip.dim {
   opacity: 0.45;
 }
+.chip .num {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.legend-note {
+  margin-left: auto;
+  padding: 0 4px;
+  color: var(--text-2);
+}
 .swatch {
   width: 12px;
   height: 12px;
@@ -591,38 +769,37 @@ p {
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15);
 }
 
+/* Status bar */
 .win-status {
   display: flex;
-  height: 24px;
+  height: 34px;
   flex: none;
-  border-top: 1px solid var(--line);
-  color: var(--text-2);
+  padding: 0 18px;
+  color: var(--text-3);
 }
 .win-status > div {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 0 10px;
-  border-right: 1px solid var(--line);
   white-space: nowrap;
   overflow: hidden;
 }
 #status-main {
   min-width: 210px;
 }
-#status-scan:empty {
+#status-scan:empty,
+#status-size:empty {
   display: none;
 }
 .win-status .end {
   margin-left: auto;
-  border-right: 0;
-  border-left: 1px solid var(--line);
 }
 .progress {
   display: none;
   width: 60px;
   height: 4px;
-  border-radius: 2px;
+  border-radius: 999px;
   background: var(--line-strong);
   overflow: hidden;
 }
@@ -633,8 +810,8 @@ p {
   display: block;
   width: 40%;
   height: 100%;
-  border-radius: 2px;
-  background: var(--accent);
+  border-radius: 999px;
+  background: var(--app-accent);
   animation: indeterminate 1s linear infinite;
 }
 @keyframes indeterminate {
@@ -646,13 +823,12 @@ p {
   position: fixed;
   z-index: 50;
   max-width: 320px;
-  padding: 7px 9px;
+  padding: 8px 10px;
   background: var(--tooltip);
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
+  border-radius: 10px;
   box-shadow: var(--shadow);
   color: var(--text);
-  font: 12px/1.45 var(--small);
+  font: 12px/1.45 var(--app-font);
   pointer-events: none;
   overflow-wrap: anywhere;
 }
@@ -673,14 +849,22 @@ p {
   border-radius: 2px;
 }
 
-@media (max-width: 760px) {
-  .win {
-    height: 540px;
+/* The window is as wide as the space the page gives it, so the toolbar drops what fits
+   least, the way a narrow app window would cut it off. */
+@container win (max-width: 1100px) {
+  .search {
+    display: none;
   }
-  .win-menu,
-  .search,
-  .win-toolbar .tb:nth-child(2),
-  .win-toolbar .tb-sep {
+}
+@container win (max-width: 880px) {
+  .win-toolbar .colors {
+    display: none;
+  }
+}
+@container win (max-width: 620px) {
+  .win-toolbar .off,
+  .win-toolbar .tb-sep,
+  .combo.picker {
     display: none;
   }
   .win-list th:nth-child(4),
@@ -692,11 +876,28 @@ p {
   .win-list th:nth-child(3) {
     border-right: 0;
   }
+  .legend-note,
+  #status-size,
+  .win-status .end {
+    display: none;
+  }
   #status-main {
     min-width: 0;
   }
-  .win-status .end {
+}
+
+@media (max-width: 760px) {
+  .win {
+    height: 580px;
+  }
+  .win-menu {
     display: none;
+  }
+  .win-panel {
+    margin: 0 10px;
+  }
+  .win-status {
+    padding: 0 8px;
   }
 }
 
