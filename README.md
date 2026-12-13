@@ -251,9 +251,9 @@ with `python -m http.server -d site` and open http://localhost:8000.
 - The Download buttons point at the newest published installer, found through the GitHub
   API; until there is one, or if the API can't be reached, they open the Releases page.
 - `site/assets/` holds copies of the icon and social preview, written by `scripts/icons.py`.
-- Pushes to the default branch that change `site/` publish it to GitHub Pages at
-  https://ahzammehdi.github.io/Sift/ (`.github/workflows/pages.yml`). One-time setup: the
-  repository must be public, and Settings > Pages > Source must be "GitHub Actions".
+- Nothing publishes the site automatically: upload the contents of `site/` to any static
+  host. Its address appears in `site/index.html` (the canonical link and the `og:url` and
+  `og:image` tags); change them when the site moves.
 
 ## Architecture
 
