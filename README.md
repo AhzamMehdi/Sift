@@ -223,11 +223,10 @@ The installer is not code-signed yet, so SmartScreen warns on first run.
 
 ## Updates (signed-in VORP users)
 
-Updates are for signed-in VORP users: Sift asks `projectvorp.com/api/winbs/update/...`
+Updates are for signed-in VORP users: Sift asks `projectvorp.com/api/sift/update/...`
 with the user's VORP token (Help > Check for updates, and quietly after sign-in). Signed-out
 copies keep working, they just don't update. Every package is checked against the public key
-in `tauri.conf.json` before it is installed. VORP's server routes and the release names
-below still use `winbs`, the app's old name, until the server changes them.
+in `tauri.conf.json` before it is installed.
 
 To release version X.Y.Z:
 
@@ -235,10 +234,10 @@ To release version X.Y.Z:
 2. Build with the signing key (kept off the repo, e.g. `~/.tauri/sift-updater.key`; back it
    up, a lost key means installed copies can never update again):
    `TAURI_SIGNING_PRIVATE_KEY=~/.tauri/sift-updater.key TAURI_SIGNING_PRIVATE_KEY_PASSWORD= pnpm tauri build`
-3. Upload `Sift_X.Y.Z_x64-setup.exe` to a release tagged `winbs-vX.Y.Z` in
+3. Upload `Sift_X.Y.Z_x64-setup.exe` to a release tagged `sift-vX.Y.Z` in
    Project-VORP/vorp-releases, published with `--latest=false` so it never becomes VORP's
    latest release.
-4. Update `winbs-latest.json` on that repo's `main` branch:
+4. Update `sift-latest.json` on that repo's `main` branch:
    `{ "version": "X.Y.Z", "notes": "...", "pub_date": "...", "platforms": { "windows-x86_64": { "url": "<exe download url>", "signature": "<contents of the .exe.sig file>" } } }`
 
 ## Website
