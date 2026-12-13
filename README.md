@@ -252,8 +252,9 @@ with `python -m http.server -d site` and open http://localhost:8000.
   API; until there is one, or if the API can't be reached, they open the Releases page.
 - `site/assets/` holds copies of the icon and social preview, written by `scripts/icons.py`.
 - Nothing publishes the site automatically: upload the contents of `site/` to any static
-  host. Its address appears in `site/index.html` (the canonical link and the `og:url` and
-  `og:image` tags); change them when the site moves.
+  host. Once it has an address, add a canonical link and `og:url` / `og:image` tags to
+  `site/index.html` (the image is `assets/social-preview.png`, 1280 x 640) so shared links
+  show the preview, and set `twitter:card` back to `summary_large_image`.
 
 ## Architecture
 
