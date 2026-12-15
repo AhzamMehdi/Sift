@@ -1,6 +1,6 @@
 [package]
 name = "sift"
-version = "0.1.0"
+version = "0.1.1"
 description = "Sift - filesystem intelligence and storage analysis for Windows"
 authors = ["Sift"]
 edition = "2024"
