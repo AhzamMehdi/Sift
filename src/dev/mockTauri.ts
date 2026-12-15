@@ -178,8 +178,8 @@ const handlers: Record<string, (a: any) => unknown> = {
   vorp_session: () => ({ userId: "u1", username: "file_goblin", email: "goblin@example.com" }),
   vorp_report_usage: () => null,
   check_update: () => null,
-  get_system_info: () => ({ elevated: true, databasePath: "C:\\…\\sift.sqlite", version: "0.1.1", vorp: false }),
-  get_system_details: () => ({ version: "0.1.1", elevated: true, osName: "Windows 11 Home", osBuild: "26200", computerName: "ADITYA-PC", webviewVersion: "131", databasePath: "", databaseBytes: 0, logDir: null }),
+  get_system_info: () => ({ elevated: true, databasePath: "C:\\…\\sift.sqlite", version: "0.1.2", vorp: false }),
+  get_system_details: () => ({ version: "0.1.2", elevated: true, osName: "Windows 11 Home", osBuild: "26200", computerName: "ADITYA-PC", webviewVersion: "131", databasePath: "", databaseBytes: 0, logDir: null }),
   list_drives: () => [
     { root: "C:\\", letter: "C", label: "Windows", filesystem: "NTFS", driveType: "fixed", totalBytes: 512 * GB, freeBytes: 118 * GB, usedBytes: 394 * GB, available: true, error: null },
     { root: "D:\\", letter: "D", label: "Games", filesystem: "NTFS", driveType: "fixed", totalBytes: 1024 * GB, freeBytes: 410 * GB, usedBytes: 614 * GB, available: true, error: null },
