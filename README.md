@@ -152,7 +152,8 @@ starts, the account it runs as and its folder. Windows' own tasks (`\Microsoft\W
 are hidden unless "Show Windows tasks" is ticked.
 
 Enable and Disable change only the task's Enabled flag, as Task Scheduler does; the task,
-its triggers and its program are untouched. Protected tasks (Windows' own, security
+its triggers and its program are untouched. (Deleting a task an uninstalled app left behind
+is part of Leftovers, below.) Protected tasks (Windows' own, security
 software) are never disabled; Review first tasks (updaters, hardware makers' tasks, tasks
 whose program is missing) need a confirmation. Tasks that run as another account or with
 administrator rights can only be changed by an administrator: when Windows refuses, Sift
@@ -165,8 +166,9 @@ Show > Services lists Windows services, not drivers, from the Service Control Ma
 account it runs as. Services whose program is in the Windows folder are Windows' own; they
 are hidden unless "Show Windows services" is ticked.
 
-The one change offered is how a service starts: **Automatic** (with Windows) or **Manual**
-(when an app or Windows needs it), as the Services console does. Sift never sets a service
+On this tab, the one change offered is how a service starts: **Automatic** (with Windows) or
+**Manual** (when an app or Windows needs it), as the Services console does. (Deleting a
+stopped service an uninstalled app left behind is part of Leftovers, below.) Sift never sets a service
 to Disabled, never starts or stops one, and never changes Windows' own services or
 security software (Protected). Every other service is Review first, because some apps
 expect their service to be running already, so taking one off Automatic needs a
@@ -175,7 +177,7 @@ confirmation. Changing how a service starts always needs administrator rights.
 ## Change history and restore points
 
 Every change Sift makes to a Windows setting (a startup app, a scheduled task, a service,
-registry entries an uninstalled app left behind) is recorded with what it replaced (`src-tauri/src/changes.rs`), so it can be undone:
+registry entries, services and tasks an uninstalled app left behind) is recorded with what it replaced (`src-tauri/src/changes.rs`), so it can be undone:
 
 - **Undo** appears in the message after each change, and **File > Change history** lists
   every change, newest first, each with Undo.
@@ -201,8 +203,9 @@ last 24 hours, Windows keeps that one instead.
 
 Uninstall on the Installed Apps tab (or Del) starts the app's own uninstaller, or for a
 Microsoft Store or other packaged app asks Windows' package manager to remove it, as Settings >
-Apps does; Sift never deletes an app's files or registry entries itself
-(`src-tauri/src/uninstall.rs`).
+Apps does; uninstalling never deletes an app's files or registry entries itself
+(`src-tauri/src/uninstall.rs`). What the uninstaller leaves behind is a separate, reviewed
+step: Leftovers, below.
 
 - The UI sends the app's id; the app is read again from the registry before anything runs.
 - **Protected** apps (system components, apps Windows marks non-removable, Edge and
@@ -227,9 +230,10 @@ Apps does; Sift never deletes an app's files or registry entries itself
 
 ### Leftovers
 
-Uninstallers often leave folders, shortcuts and registry entries behind. When an app's
-uninstaller finishes, the message offers **Look for leftovers**; **Leftovers…** on the
-Installed Apps toolbar lists the last 50 apps uninstalled with Sift
+Uninstallers often leave folders, shortcuts, registry entries, services and scheduled tasks
+behind. When an app's uninstaller finishes, the message offers **Look for leftovers**;
+**Leftovers…** on the Installed Apps toolbar lists the last 50 apps uninstalled with Sift,
+plus apps whose install Sift recorded that were uninstalled some other way
 (`src-tauri/src/leftovers.rs`). Sift keeps the app's name, publisher, folder and commands
 when it uninstalls it, because after that Windows no longer has them.
 
@@ -239,21 +243,28 @@ What Sift looks for, and how it rates it:
   folder its uninstaller or icon was in); shortcuts that open a program in that folder; a
   Start menu folder holding only such shortcuts; `Software\<publisher>\<app>` registry keys;
   sign-in (Run) entries, App Paths entries, file types, link protocols and COM classes that
-  start the app's program; for file types, only when they're named after the app or its program.
+  start the app's program; for file types, only when they're named after the app or its program;
+  scheduled tasks and stopped services that run a program from the app's folder.
 - **Review first:** a folder in Program Files, AppData or ProgramData named after the app
   (settings and saved data go with it), `Software\<app>` keys, file types that start the app
-  but aren't named after it, and shortcuts named after the app whose program is gone.
+  but aren't named after it, and shortcuts, tasks and services named after the app whose
+  program is gone.
 - Never offered: anything under Windows, Windows' own folders in AppData and ProgramData,
   shared folders (Common Files, Package Cache, Installer, WindowsApps…), folders another
   installed app was installed in or is named after, Protected locations, symbolic links and
   junctions, Windows' own file types and protocols (`http`, `xmlfile`, `ms-*`…), and any
-  registry key outside the shapes above. Names too general to mean one app ("Update",
+  registry key outside the shapes above. Services that are running, run as a user account
+  (whose password Sift couldn't put back) or are drivers are never offered, nor tasks that
+  keep a saved password. Names too general to mean one app ("Update",
   "Tools", "CLI") are not used, and an app named after its publisher ("Microsoft") never
   matches the publisher's other folders.
 
 Nothing is preselected that is rated Review first, and removing those needs a confirmation.
 Folders and shortcuts go to the Recycle Bin. Registry keys and values are saved first and
-recorded in File > Change history, so **Undo** puts them back. A publisher folder or key
+recorded in File > Change history, so **Undo** puts them back. So are services (their
+settings and whole registry key; Undo creates the service again, stopped) and scheduled tasks
+(Task Scheduler's XML; Undo registers the task again). Services and tasks are removed before
+folders, so nothing still points at a folder being removed. A publisher folder or key
 left empty is removed too. Before removing, every item is checked again: it must still be
 there, still match the rules, and the app must not have been installed again. Items in
 Program Files, ProgramData or HKLM need administrator rights; with them, Sift can create a
@@ -264,12 +275,36 @@ shows **Remove what's left…** in place of Uninstall. That runs the same search
 offers the app's entry in the Uninstall registry key, so it leaves the list of installed
 apps.
 
+### Track an install
+
+**Track an install…** on the Installed Apps toolbar records what an installer adds, so
+uninstalling the app later leaves nothing behind (`src-tauri/src/leftovers/tracking.rs`).
+Sift notes what's on the PC (reading only, in memory, about half a second), you install the
+app, then click **Done installing** and Sift compares:
+
+- What it notes: folders two levels deep in Program Files, ProgramData and AppData; Start
+  menu folders and shortcuts, desktop shortcuts; `Software\<X>` and `Software\<X>\<Y>` keys,
+  file types, COM classes, App Paths and Run values in both hives and views; services;
+  scheduled tasks; installed apps. Windows' own and shared places, temporary folders and
+  caches are left out.
+- What's new is kept, outermost only (a new folder, not every folder inside it), with the
+  apps that appeared. If no app appeared (an update, a portable app, a Store app), nothing
+  is recorded. The app's details show "Install recorded".
+- When that app is uninstalled, in Sift or elsewhere, the leftover search also offers what
+  the install added and is still there, under the same rules as everything else: Generally
+  safe if it's named after the app or belongs to its folders, otherwise Review first, since
+  something else may have added it while the install ran.
+
+Other installs and updates during tracking are recorded too, so install one app at a time.
+
 Opt-in, read-only check that searches for every installed app's leftovers as if it had
 just been uninstalled (nothing is removed; set `SIFT_DRY_RUN` to a name to look at one app):
 
 ```sh
 cd src-tauri
 cargo test leftovers::tests::dry_run -- --ignored --nocapture
+# two snapshots a few seconds apart, with nothing installed: what changes by itself
+cargo test tracking::tests::snapshot_noise -- --ignored --nocapture
 ```
 
 ### Microsoft Store apps
@@ -404,6 +439,7 @@ src-tauri/src/
   restore.rs     Windows restore points (System Restore), System Protection settings
   uninstall.rs   starts an app's own uninstaller and watches for the app to disappear
   leftovers.rs   what uninstalled apps left behind: search, ratings, removal with undo
+  leftovers/tracking.rs   install tracking: snapshots before and after an install, records
   safety.rs      rule-based safety guidance
   vorp.rs        VORP account sign-in, DPAPI-sealed session, usage summary (`vorp` feature)
   removal.rs     safe removal: re-checks, Recycle Bin or permanent, in-place scan update, log

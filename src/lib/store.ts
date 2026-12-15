@@ -20,6 +20,7 @@ import type {
   StartupItem,
   SystemInfo,
   UninstallEvent,
+  RecordedInstall,
   VorpUser,
 } from "./types";
 import type { MenuItem } from "../win/Menu";
@@ -105,6 +106,7 @@ export type DialogId =
   | "changes"
   | "restorePoint"
   | "leftovers"
+  | "trackInstall"
   | null;
 
 /** A button in the notice bar, such as Undo. */
@@ -164,6 +166,8 @@ export interface AppState {
   removal: { entryIds: number[]; mode: RemovalMode } | null;
   /** Apps whose uninstaller Sift started and is still watching. */
   uninstalling: string[];
+  /** Apps whose install Sift recorded, by app id. */
+  recordedInstalls: Record<string, RecordedInstall>;
   /** App whose leftovers the Leftovers dialog shows; null shows recent uninstalls. */
   leftoversFor: string | null;
 }
@@ -201,6 +205,7 @@ let state: AppState = {
   removal: null,
   uninstalling: [],
   leftoversFor: null,
+  recordedInstalls: {},
 };
 
 const listeners = new Set<() => void>();
@@ -355,7 +360,20 @@ async function loadInto<K extends "apps" | "startup" | "tasks" | "services" | "j
   }
 }
 
-export const loadApps = () => loadInto("apps", api.installedApps);
+export const loadApps = () => {
+  void loadRecordedInstalls();
+  return loadInto("apps", api.installedApps);
+};
+
+/** Which apps' installs Sift recorded (shown in the app's details). */
+export async function loadRecordedInstalls() {
+  try {
+    const list = await api.recordedInstalls();
+    setState({ recordedInstalls: Object.fromEntries(list.map((r) => [r.appId, r])) });
+  } catch {
+    // Not essential: the details just don't mention it.
+  }
+}
 export const loadStartup = () => loadInto("startup", api.startupItems);
 export const loadTasks = () => loadInto("tasks", api.scheduledTasks);
 export const loadServices = () => loadInto("services", api.services);

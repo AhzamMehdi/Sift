@@ -25,6 +25,7 @@ use crate::clean::{self, CleanProgress, CleanReport};
 use crate::commands::{AppState, blocking};
 use crate::db;
 use crate::error::{AppError, AppResult};
+use crate::leftovers::tracking::{self, RecordedInstall, TrackResult};
 use crate::leftovers::{self, LeftoverRemoval, LeftoverScan, UninstalledApp};
 use crate::removal::{self, LogEntry, RemovalMode, RemovalPlan, RemovalReport};
 use crate::restore::{self, RestorePoint};
@@ -366,14 +367,70 @@ pub async fn uninstall_app(
 pub async fn recent_uninstalls(state: State<'_, AppState>) -> AppResult<Vec<UninstalledApp>> {
     let db_path = state.db_path.clone();
     blocking(move || {
-        let recent = leftovers::recent(&db::open(&db_path)?, 50)?;
-        Ok(recent
+        let conn = db::open(&db_path)?;
+        let mut list: Vec<UninstalledApp> = leftovers::recent(&conn, 50)?
             .into_iter()
             .filter(|(_, t)| !apps::still_installed(&t.id))
-            .map(|(at_ms, t)| UninstalledApp { id: t.id, name: t.name, publisher: t.publisher, at_ms })
-            .collect())
+            .map(|(at_ms, t)| UninstalledApp { id: t.id, name: t.name, publisher: t.publisher, at_ms, outside: false })
+            .collect();
+        // Apps whose install Sift recorded and that were uninstalled some other way.
+        for r in tracking::records(&conn)? {
+            for t in r.apps {
+                if !list.iter().any(|a| a.id == t.id) && !apps::still_installed(&t.id) {
+                    list.push(UninstalledApp { id: t.id, name: t.name, publisher: t.publisher, at_ms: r.at_ms, outside: true });
+                }
+            }
+        }
+        list.truncate(50);
+        Ok(list)
     })
     .await
+}
+
+/// Note what's on the PC before an install (install tracking, `leftovers/tracking.rs`).
+#[tauri::command]
+pub async fn start_tracking(state: State<'_, AppState>) -> AppResult<()> {
+    let keep = state.tracking.clone();
+    blocking(move || {
+        let snapshot = tracking::take(&leftovers::Places::current());
+        tracing::info!(items = snapshot.items.len(), apps = snapshot.apps.len(), "install tracking started");
+        if let Ok(mut k) = keep.lock() {
+            *k = Some(snapshot);
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// After the install: compare, and record what it added for the apps that appeared.
+#[tauri::command]
+pub async fn finish_tracking(state: State<'_, AppState>) -> AppResult<TrackResult> {
+    let before = state
+        .tracking
+        .lock()
+        .ok()
+        .and_then(|mut k| k.take())
+        .ok_or_else(|| AppError::InvalidInput("Start tracking an install first.".into()))?;
+    let db_path = state.db_path.clone();
+    blocking(move || {
+        let after = tracking::take(&leftovers::Places::current());
+        tracking::finish(&db::open(&db_path)?, &before, &after)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn cancel_tracking(state: State<'_, AppState>) {
+    if let Ok(mut k) = state.tracking.lock() {
+        *k = None;
+    }
+}
+
+/// Apps whose install Sift recorded, for Installed apps.
+#[tauri::command]
+pub async fn recorded_installs(state: State<'_, AppState>) -> AppResult<Vec<RecordedInstall>> {
+    let db_path = state.db_path.clone();
+    blocking(move || tracking::recorded(&db::open(&db_path)?)).await
 }
 
 /// Look for what an app left behind: one Sift uninstalled, or a listed app whose

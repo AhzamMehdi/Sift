@@ -4,7 +4,8 @@
 //! A change set is one thing the user did ("Disabled Discord at startup"); it holds one or
 //! more changes. Each change keeps the state before and after: registry values as their
 //! exact type and bytes, whole registry keys as a snapshot, a task's Enabled flag, a
-//! service's start type. Undo puts the "before" back, newest change first, after checking
+//! service's start type, a deleted task as its XML, a deleted service as its settings and
+//! registry key. Undo puts the "before" back, newest change first, after checking
 //! that nothing else has changed the setting since (if something has, it asks first).
 //! Change sets live in Sift's database and are kept when scan history is cleared.
 
@@ -12,7 +13,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
-use crate::services::StartType;
+use crate::services::{ServiceSnapshot, StartType};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -99,6 +100,10 @@ pub enum Change {
     RegistryKey { at: RegLocation, before: Option<KeySnapshot>, after: Option<KeySnapshot> },
     TaskEnabled { id: String, before: bool, after: bool },
     ServiceStart { id: String, before: StartType, after: StartType },
+    /// A whole scheduled task, as Task Scheduler's XML.
+    Task { id: String, before: Option<String>, after: Option<String> },
+    /// A whole service: its settings and registry key.
+    Service { id: String, before: Option<Box<ServiceSnapshot>>, after: Option<Box<ServiceSnapshot>> },
 }
 
 /// Which part of Sift made a change, so the UI can refresh it after an undo.
@@ -267,6 +272,20 @@ pub fn describe(change: &Change) -> String {
         },
         Change::TaskEnabled { id, before, after } => format!("Scheduled task {id}: {} → {}", on_off(*before), on_off(*after)),
         Change::ServiceStart { id, before, after } => format!("Service {id}: {} → {}", start_text(*before), start_text(*after)),
+        Change::Task { id, before, after } => match (before, after) {
+            (Some(_), None) => format!("Removed scheduled task {id} (saved for Undo)"),
+            (None, Some(_)) => format!("Created scheduled task {id}"),
+            _ => format!("Changed scheduled task {id}"),
+        },
+        Change::Service { id, before, after } => {
+            let name = before.as_ref().or(after.as_ref()).map(|s| s.display_name.as_str()).filter(|n| !n.is_empty() && *n != id);
+            let name = name.map(|n| format!("{n} ({id})")).unwrap_or_else(|| id.clone());
+            match (before, after) {
+                (Some(_), None) => format!("Removed service {name} (saved for Undo)"),
+                (None, Some(_)) => format!("Created service {name}"),
+                _ => format!("Changed service {name}"),
+            }
+        }
     }
 }
 
@@ -336,6 +355,9 @@ mod platform {
             }
             Change::TaskEnabled { id, after, .. } => crate::tasks::get(id)?.enabled == *after,
             Change::ServiceStart { id, after, .. } => crate::services::get(id)?.start == *after,
+            // Whole tasks and services: only whether they exist is compared.
+            Change::Task { id, after, .. } => crate::tasks::xml(id)?.is_some() == after.is_some(),
+            Change::Service { id, after, .. } => crate::services::exists(id)? == after.is_some(),
         })
     }
 
@@ -361,6 +383,14 @@ mod platform {
             }
             Change::TaskEnabled { id, before, .. } => crate::tasks::restore_enabled(id, *before).map(|_| ()),
             Change::ServiceStart { id, before, .. } => crate::services::restore_start(id, *before).map(|_| ()),
+            Change::Task { id, before, .. } => match before {
+                Some(xml) => crate::tasks::import(id, xml),
+                None => crate::tasks::delete(id).map(|_| ()),
+            },
+            Change::Service { id, before, .. } => match before {
+                Some(s) => crate::services::recreate(id, s),
+                None => crate::services::remove(id).map(|_| ()),
+            },
         }
     }
 }

@@ -11,6 +11,8 @@
 //! - Registry: `Software\<publisher>\<app>` and `Software\<app>` (both hives, both views),
 //!   Run values, App Paths, file type and link handlers, and COM registrations that start a
 //!   program from the app's folders.
+//! - Scheduled tasks and stopped services that run a program from the app's folders, or are
+//!   named after it and run a program that is gone.
 //!
 //! For an app whose uninstaller is missing, the same search runs while it is still listed
 //! ("forced"), and its entry in Installed apps is a leftover too.
@@ -21,8 +23,9 @@
 //! folders or named after another app, and none of Windows' shared folders and keys.
 //!
 //! Removal checks every item again. Files go to the Recycle Bin and into the removal log.
-//! Registry keys and values are saved first and recorded in the change history
-//! (`changes.rs`), so Undo puts them back. A restore point can be made first.
+//! Registry keys and values, tasks (as their XML) and services (settings and registry key)
+//! are saved first and recorded in the change history (`changes.rs`), so Undo puts them
+//! back. A restore point can be made first.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -68,6 +71,8 @@ pub enum LeftoverKind {
     Shortcut,
     RegistryKey,
     RegistryValue,
+    Task,
+    Service,
 }
 
 /// What removing an item acts on. Never sent to the UI: it names items by id only.
@@ -76,6 +81,10 @@ pub enum Target {
     Path(PathBuf),
     Key(RegLocation),
     Value(RegLocation, String),
+    /// A scheduled task, with the program it ran when found (checked again before removal).
+    Task { id: String, program: Option<String> },
+    /// A service, with its command line when found (checked again before removal).
+    Service { id: String, command: String },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -133,7 +142,7 @@ pub struct ItemResult {
 #[serde(rename_all = "camelCase")]
 pub struct LeftoverRemoval {
     pub results: Vec<ItemResult>,
-    /// The change history entry for the registry part, for Undo.
+    /// The change history entry for the registry, task and service part, for Undo.
     pub change_id: Option<i64>,
     /// The restore point made first, if one was asked for.
     pub restore_point: Option<i64>,
@@ -148,7 +157,10 @@ pub struct UninstalledApp {
     pub id: String,
     pub name: String,
     pub publisher: Option<String>,
+    /// When Sift uninstalled it, or for one uninstalled elsewhere, when its install was recorded.
     pub at_ms: i64,
+    /// Uninstalled outside Sift; Sift knows it from a recorded install.
+    pub outside: bool,
 }
 
 // ---------------------------------------------------------------- saved traces
@@ -530,7 +542,7 @@ pub fn key_allowed(path: &str) -> bool {
         return is_guid(guid);
     }
     if let Some(prog_id) = below(r"Software\Classes") {
-        return !prog_id.starts_with('.') && !CLASSES_SHARED.contains(&prog_id);
+        return !prog_id.starts_with('.') && !CLASSES_SHARED.contains(&prog_id) && !windows_prog_id(prog_id);
     }
     matches!(parts.len(), 2 | 3) && !SOFTWARE_SHARED.contains(&parts[1])
 }
@@ -553,6 +565,22 @@ struct Found {
     needs_admin: bool,
 }
 
+const TASK_OWN: &str = "A scheduled task that runs a program from the app's folder.";
+const TASK_NAMED: &str = "A scheduled task named after the app. The program it runs is gone.";
+const SERVICE_OWN: &str = "A service that runs a program from the app's folder. It's stopped.";
+const SERVICE_NAMED: &str = "A service named after the app. The program it runs is gone, and it's stopped.";
+
+/// How a scheduled task or service relates to the app: it runs a program from the app's
+/// folders (Safe), or it is named after the app and its program is gone (Review).
+fn job_rating(name_keys: &[String], command: &str, program: Option<&str>, program_exists: bool, own: &[String], names: &Names) -> Option<SafetyLevel> {
+    let text = norm(command);
+    if own.iter().any(|f| program.is_some_and(|p| under(&norm(p), f)) || text.contains(&format!("{f}\\"))) {
+        return Some(SafetyLevel::Safe);
+    }
+    let named = name_keys.iter().any(|k| names.app.iter().any(|a| k == a || (a.chars().count() >= 4 && k.contains(a.as_str()))));
+    (named && program.is_some() && !program_exists).then_some(SafetyLevel::Review)
+}
+
 const OWN_FOLDER: &str = "The app's own folder, as Windows recorded it. Its uninstaller left it behind.";
 const OWN_FOLDER_FORCED: &str = "The app's own folder, as Windows recorded it.";
 const NAMED_FOLDER: &str = "Named after the app. Check that nothing else you use keeps files here; settings and saved data go with it.";
@@ -572,7 +600,8 @@ const ENTRY: &str = "The app's entry in Installed apps. Its uninstaller is missi
 
 /// Search for an app's leftovers. `installed` is every app still installed.
 #[cfg(windows)]
-pub fn find(t: &Trace, forced: bool, places: &Places, installed: &[InstalledApp]) -> Vec<Leftover> {
+/// `tracked`: what a recorded install of the app added (`tracking.rs`), if Sift watched it.
+pub fn find(t: &Trace, forced: bool, places: &Places, installed: &[InstalledApp], tracked: &[tracking::Added]) -> Vec<Leftover> {
     let others = Others::new(installed, &t.id, places);
     let mut names = names_of(&t.name, t.publisher.as_deref());
     let own = own_folders(t, places, &names);
@@ -598,18 +627,30 @@ pub fn find(t: &Trace, forced: bool, places: &Places, installed: &[InstalledApp]
     files::folders(forced, &own, &names, &others, places, &mut found);
     files::shortcuts(&own, &names, &others, places, &mut found);
     registry::search(t, forced, &own, &names, &mut found);
+    jobs::search(&own, &names, &mut found);
+    tracking::offer(tracked, &own, &names, &others, places, &mut found);
     number(found)
 }
 
 /// Sort (files, shortcuts, registry), drop anything inside another item, give ids.
 fn number(mut found: Vec<Found>) -> Vec<Leftover> {
+    // Services and tasks first, so they're gone before their program's folder is removed.
     let rank = |k: LeftoverKind| match k {
-        LeftoverKind::Folder => 0,
-        LeftoverKind::Shortcut => 1,
-        LeftoverKind::RegistryKey => 2,
-        LeftoverKind::RegistryValue => 3,
+        LeftoverKind::Service => 0,
+        LeftoverKind::Task => 1,
+        LeftoverKind::Folder => 2,
+        LeftoverKind::Shortcut => 3,
+        LeftoverKind::RegistryKey => 4,
+        LeftoverKind::RegistryValue => 5,
     };
-    found.sort_by(|a, b| rank(a.kind).cmp(&rank(b.kind)).then_with(|| a.location.to_lowercase().cmp(&b.location.to_lowercase())));
+    // The same item found twice keeps its better rating (Safe sorts first).
+    let level = |l: SafetyLevel| if l == SafetyLevel::Safe { 0 } else { 1 };
+    found.sort_by(|a, b| {
+        rank(a.kind)
+            .cmp(&rank(b.kind))
+            .then_with(|| a.location.to_lowercase().cmp(&b.location.to_lowercase()))
+            .then_with(|| level(a.level).cmp(&level(b.level)))
+    });
     // A key as hive, view and lowercase path, so nested keys compare as text.
     let key_id = |l: &RegLocation| format!("{:?}|{:?}|{}", l.hive, l.view, l.key.to_lowercase());
     let folders: Vec<String> = found
@@ -629,7 +670,7 @@ fn number(mut found: Vec<Found>) -> Vec<Leftover> {
             let p = key_id(l);
             keys.iter().any(|c| c != &p && p.starts_with(&format!("{c}\\")))
         }
-        Target::Value(..) => false,
+        Target::Value(..) | Target::Task { .. } | Target::Service { .. } => false,
     };
     let mut seen = HashSet::new();
     found
@@ -678,7 +719,7 @@ mod files {
         out
     }
 
-    fn subdirs(dir: &str) -> Vec<(String, PathBuf)> {
+    pub fn subdirs(dir: &str) -> Vec<(String, PathBuf)> {
         let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
         rd.flatten()
             .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
@@ -742,13 +783,13 @@ mod files {
         }
     }
 
-    fn lnk_target(path: &Path) -> Option<String> {
+    pub fn lnk_target(path: &Path) -> Option<String> {
         let data = std::fs::read(path).ok()?;
         let (target, _) = crate::startup::parse_lnk(&data)?;
         Some(if target.contains('%') { crate::winreg::expand_env(&target) } else { target })
     }
 
-    fn files_in(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
+    pub fn files_in(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
         let Ok(rd) = std::fs::read_dir(dir) else { return };
         for e in rd.flatten() {
             let Ok(t) = e.file_type() else { continue };
@@ -836,25 +877,84 @@ mod files {
     }
 }
 
+/// Scheduled tasks and services an app left behind.
+#[cfg(windows)]
+mod jobs {
+    use super::*;
+
+    /// Removing a task needs administrator rights unless it runs as the current user.
+    pub fn task_needs_admin(t: &crate::tasks::ScheduledTask) -> bool {
+        let me = std::env::var("USERNAME").unwrap_or_default().to_lowercase();
+        let runs_as_me = t.run_as.as_deref().is_some_and(|r| !me.is_empty() && r.to_lowercase().rsplit('\\').next() == Some(me.as_str()));
+        t.highest_privileges || !runs_as_me
+    }
+
+    pub fn search(own: &[String], names: &Names, out: &mut Vec<Found>) {
+        match crate::tasks::list() {
+            Ok(tasks) => {
+                for t in tasks.iter().filter(|t| !t.windows && !t.stored_password && t.safety.level != SafetyLevel::Protected) {
+                    let command = t.command.as_deref().unwrap_or("");
+                    let Some(level) = job_rating(&[key(&t.name)], command, t.target_path.as_deref(), t.target_exists, own, names) else { continue };
+                    out.push(Found {
+                        kind: LeftoverKind::Task,
+                        target: Target::Task { id: t.id.clone(), program: t.target_path.clone() },
+                        location: t.id.clone(),
+                        size: None,
+                        level,
+                        reason: if level == SafetyLevel::Safe { TASK_OWN } else { TASK_NAMED }.into(),
+                        needs_admin: task_needs_admin(t),
+                    });
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "scheduled tasks weren't searched"),
+        }
+        match crate::services::list() {
+            Ok(services) => {
+                let usable = |s: &&crate::services::ServiceItem| {
+                    !s.windows
+                        && !s.running
+                        && s.safety.level != SafetyLevel::Protected
+                        && crate::services::built_in_account(s.account.as_deref().unwrap_or(""))
+                };
+                for s in services.iter().filter(usable) {
+                    let Some(level) = job_rating(&[key(&s.name), key(&s.id)], &s.command, s.target_path.as_deref(), s.target_exists, own, names) else {
+                        continue;
+                    };
+                    out.push(Found {
+                        kind: LeftoverKind::Service,
+                        target: Target::Service { id: s.id.clone(), command: s.command.clone() },
+                        location: if s.name.to_lowercase().contains(&s.id.to_lowercase()) { s.name.clone() } else { format!("{} ({})", s.name, s.id) },
+                        size: None,
+                        level,
+                        reason: if level == SafetyLevel::Safe { SERVICE_OWN } else { SERVICE_NAMED }.into(),
+                        needs_admin: true,
+                    });
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "services weren't searched"),
+        }
+    }
+}
+
 #[cfg(windows)]
 mod registry {
     use super::*;
     use crate::winreg::{Key, Value};
 
-    const VIEWS: [(RegHive, RegView); 3] = [(RegHive::CurrentUser, RegView::Native), (RegHive::LocalMachine, RegView::Native), (RegHive::LocalMachine, RegView::Wow32)];
+    pub const VIEWS: [(RegHive, RegView); 3] = [(RegHive::CurrentUser, RegView::Native), (RegHive::LocalMachine, RegView::Native), (RegHive::LocalMachine, RegView::Wow32)];
 
     fn at(hive: RegHive, view: RegView, key: String) -> RegLocation {
         RegLocation { hive, view, key }
     }
 
-    fn open(l: &RegLocation) -> Option<Key> {
+    pub fn open(l: &RegLocation) -> Option<Key> {
         let (h, v) = l.hive_view();
         Key::open(h, &l.key, v)
     }
 
     /// Does this command or path start something in one of the app's folders? A quick text
     /// check first, then the program is worked out properly.
-    fn points_into(text: &str, own: &[String]) -> bool {
+    pub fn points_into(text: &str, own: &[String]) -> bool {
         if own.is_empty() {
             return false;
         }
@@ -1138,6 +1238,31 @@ pub fn remove(
                     result(item.id, "skipped", Some("Already gone.".into()))
                 }
             }
+            Target::Task { id, program } => match crate::tasks::get(id) {
+                Err(_) => result(item.id, "skipped", Some("Already gone.".into())),
+                Ok(t) if t.windows || t.stored_password || t.target_path != *program => {
+                    result(item.id, "skipped", Some("It changed since the search. Search again.".into()))
+                }
+                Ok(_) => match crate::tasks::delete(id) {
+                    Ok(xml) => {
+                        recorded.push(Change::Task { id: id.clone(), before: Some(xml), after: None });
+                        result(item.id, "removed", None)
+                    }
+                    Err(e) => result(item.id, "failed", Some(e.to_string())),
+                },
+            },
+            Target::Service { id, command } => match crate::services::get(id) {
+                Err(_) => result(item.id, "skipped", Some("Already gone.".into())),
+                Ok(s) if s.windows || s.command != *command => result(item.id, "skipped", Some("It changed since the search. Search again.".into())),
+                Ok(s) if s.running => result(item.id, "skipped", Some("It's running now, so something still uses it.".into())),
+                Ok(_) => match crate::services::remove(id) {
+                    Ok(snapshot) => {
+                        recorded.push(Change::Service { id: id.clone(), before: Some(Box::new(snapshot)), after: None });
+                        result(item.id, "removed", None)
+                    }
+                    Err(e) => result(item.id, "failed", Some(e.to_string())),
+                },
+            },
             Target::Path(path) => {
                 let p = norm(&path.to_string_lossy());
                 let is_dir = item.kind == LeftoverKind::Folder;
@@ -1234,12 +1359,16 @@ pub fn search(conn: &Connection, id: &str) -> AppResult<Session> {
             (Trace::from(app), true)
         }
         None => {
-            let trace = saved(conn, id)?.ok_or_else(|| AppError::NotFound("Sift has no record of this app. It looks for leftovers of apps it uninstalled.".into()))?;
+            let recorded = || tracking::records_for(conn, id).ok().and_then(|r| r.into_iter().find_map(|r| r.apps.into_iter().find(|a| a.id == id)));
+            let trace = saved(conn, id)?.or_else(recorded).ok_or_else(|| {
+                AppError::NotFound("Sift has no record of this app. It looks for leftovers of apps it uninstalled, or whose install it recorded.".into())
+            })?;
             (trace, false)
         }
     };
+    let tracked: Vec<tracking::Added> = tracking::records_for(conn, id)?.into_iter().flat_map(|r| r.added).collect();
     let places = Places::current();
-    let items = find(&trace, forced, &places, &installed);
+    let items = find(&trace, forced, &places, &installed, &tracked);
     tracing::info!(app = %trace.name, forced, found = items.len(), "leftover search finished");
     Ok(Session { trace, forced, items })
 }
@@ -1248,6 +1377,8 @@ pub fn search(conn: &Connection, id: &str) -> AppResult<Session> {
 pub fn search(_: &Connection, _: &str) -> AppResult<Session> {
     Err(AppError::InvalidInput("Leftovers can only be found on Windows.".into()))
 }
+
+pub mod tracking;
 
 #[cfg(test)]
 mod tests;

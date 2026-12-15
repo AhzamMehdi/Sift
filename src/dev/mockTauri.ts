@@ -172,6 +172,8 @@ let services = [
   service("Dnscache", "DNS Client", "Microsoft Corporation", "automatic", true, { level: "protected", reason: "One of Windows' own services." }, true),
 ];
 
+const recorded: { appId: string; atMs: number; items: number }[] = [{ appId: "Steam", atMs: now - 120 * day, items: 14 }];
+
 const handlers: Record<string, (a: any) => unknown> = {
   vorp_session: () => ({ userId: "u1", username: "file_goblin", email: "goblin@example.com" }),
   vorp_report_usage: () => null,
@@ -234,8 +236,9 @@ const handlers: Record<string, (a: any) => unknown> = {
     return { item: startup.find((s) => s.id === a.id), changeId };
   },
   recent_uninstalls: () => [
-    { id: "HKLM|64|Figma", name: "Figma", publisher: "Figma, Inc.", atMs: now - 2 * 3600_000 },
-    { id: "HKLM|64|Zoom", name: "Zoom Workplace", publisher: "Zoom Communications", atMs: now - 3 * day },
+    { id: "HKLM|64|Figma", name: "Figma", publisher: "Figma, Inc.", atMs: now - 2 * 3600_000, outside: false },
+    { id: "HKLM|64|Zoom", name: "Zoom Workplace", publisher: "Zoom Communications", atMs: now - 3 * day, outside: false },
+    { id: "HKLM|64|Blender", name: "Blender", publisher: "Blender Foundation", atMs: now - 40 * day, outside: true },
   ],
   find_leftovers: async (a) => {
     await new Promise((r) => setTimeout(r, 900));
@@ -253,6 +256,9 @@ const handlers: Record<string, (a: any) => unknown> = {
         item(5, "registryKey", `HKCU\\Software\\${name}\\${name}`, "safe", "The app's settings, in its publisher's key."),
         item(6, "registryKey", `HKLM\\Software\\Classes\\${name.replace(/\W/g, "")}.File`, "safe", "A file type or link handler that opens the app's program.", null, true),
         item(7, "registryValue", `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\${name}`, "safe", "Starts a program from the app's folder when you sign in."),
+        item(8, "service", `${name} Update Service (${name.replace(/\W/g, "")}Svc)`, "safe", "A service that runs a program from the app's folder. It's stopped.", null, true),
+        item(9, "task", `\\${name} Daily Check`, "safe", "A scheduled task that runs a program from the app's folder."),
+        item(10, "folder", `C:\\Users\\Aditya\\AppData\\Local\\SquirrelTemp`, "review", "Added while it was being installed (Sift recorded the install), but it isn't named after the app: check that nothing else added it.", 12 * MB),
       ],
     };
   },
@@ -268,6 +274,29 @@ const handlers: Record<string, (a: any) => unknown> = {
       alsoRemoved: [],
     };
   },
+  start_tracking: async () => {
+    await new Promise((r) => setTimeout(r, 600));
+  },
+  finish_tracking: async () => {
+    await new Promise((r) => setTimeout(r, 600));
+    const added = { ...app("Krita", "Krita Foundation", 420 * MB), id: "HKLM|64|Krita" };
+    if (!apps.some((a) => a.id === added.id)) apps.unshift(added);
+    recorded.push({ appId: added.id, atMs: Date.now(), items: 6 });
+    return {
+      saved: true,
+      apps: [{ id: added.id, name: added.name }],
+      items: [
+        { kind: "folder", location: "C:\\Program Files\\Krita (x64)" },
+        { kind: "folder", location: "C:\\Users\\Aditya\\AppData\\Roaming\\krita" },
+        { kind: "shortcut", location: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Krita (x64).lnk" },
+        { kind: "registryKey", location: "HKLM\\Software\\Krita" },
+        { kind: "registryKey", location: "HKLM\\Software\\Classes\\Krita.Document" },
+        { kind: "task", location: "\\Krita Updater" },
+      ],
+    };
+  },
+  cancel_tracking: () => undefined,
+  recorded_installs: () => recorded,
   list_changes: () => changeSets.map(({ undo: _, ...c }) => c),
   undo_change: (a) => {
     const c = changeSets.find((x) => x.id === a.id);

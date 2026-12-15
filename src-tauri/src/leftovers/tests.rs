@@ -89,6 +89,34 @@ fn other_apps_folders_clash() {
 }
 
 #[test]
+fn tasks_and_services() {
+    let names = Names { app: set(&["widget", "zqwidget"]), publisher: set(&["zq"]) };
+    let own = vec![r"c:\program files\zq widget".to_string()];
+    let rate = |keys: &[&str], command: &str, program: Option<&str>, exists: bool| {
+        let keys: Vec<String> = keys.iter().map(|k| key(k)).collect();
+        job_rating(&keys, command, program, exists, &own, &names)
+    };
+    // Runs a program from the app's folder, quoted or not, there or not.
+    let prog = r"C:\Program Files\Zq Widget\updater.exe";
+    assert_eq!(rate(&["Anything"], &format!("\"{prog}\" /check"), Some(prog), true), Some(SafetyLevel::Safe));
+    assert_eq!(rate(&["Anything"], &format!("{prog} /check"), Some(r"C:\Program"), false), Some(SafetyLevel::Safe));
+    // Named after the app, program gone: review. Program still there elsewhere: not offered.
+    assert_eq!(rate(&["Widget Update Task"], r"C:\Gone\upd.exe", Some(r"C:\Gone\upd.exe"), false), Some(SafetyLevel::Review));
+    assert_eq!(rate(&["Widget Update Task"], r"C:\Other\upd.exe", Some(r"C:\Other\upd.exe"), true), None);
+    assert_eq!(rate(&["Something Else"], r"C:\Gone\x.exe", Some(r"C:\Gone\x.exe"), false), None);
+    // A folder whose name only starts like the app's is not the app's.
+    assert_eq!(rate(&["x"], r"C:\Program Files\Zq Widget2\x.exe", Some(r"C:\Program Files\Zq Widget2\x.exe"), true), None);
+
+    use crate::services::built_in_account;
+    for ok in ["", "LocalSystem", r"NT AUTHORITY\LocalService", r"NT AUTHORITY\NetworkService", r"NT SERVICE\Widget"] {
+        assert!(built_in_account(ok), "{ok}");
+    }
+    for no in [r".\alice", r"CONTOSO\svc-widget", "alice@contoso.com"] {
+        assert!(!built_in_account(no), "{no}");
+    }
+}
+
+#[test]
 fn registry_shapes() {
     for ok in [
         r"Software\Acme",
@@ -126,6 +154,8 @@ fn registry_shapes() {
     for app in ["chromehtml", "vscode.cpp", "excel.sheet.12", "discord"] {
         assert!(!windows_prog_id(app), "{app}");
     }
+    assert!(!key_allowed(r"Software\Classes\xmlfile"));
+    assert!(!key_allowed(r"Software\Classes\ms-settings"));
     assert!(value_allowed(r"Software\Microsoft\Windows\CurrentVersion\Run"));
     assert!(!value_allowed(r"Software\Microsoft\Windows\CurrentVersion\RunOnce"));
 }
@@ -237,7 +267,7 @@ fn finds_removes_and_undoes() {
     };
     let installed = vec![other];
 
-    let items = find(&trace, false, &pl, &installed);
+    let items = find(&trace, false, &pl, &installed, &[]);
     let by = |loc: &str| items.iter().find(|i| i.location.eq_ignore_ascii_case(loc));
     let summary: Vec<String> = items.iter().map(|i| format!("{:?} {:?} {}", i.kind, i.level, i.location)).collect();
 
@@ -318,10 +348,71 @@ fn dry_run() {
             continue;
         }
         let started = std::time::Instant::now();
-        let items = find(&Trace::from(app), false, &places, &installed);
+        let items = find(&Trace::from(app), false, &places, &installed, &[]);
         println!("== {} ({} items, {} ms)", app.name, items.len(), started.elapsed().as_millis());
         for i in &items {
             println!("   {:?} {:?} {}  [{}]", i.level, i.kind, i.location, i.reason);
         }
     }
+}
+
+/// A real (disabled, never-triggered) scheduled task in the current user's name, running a
+/// program from the app's folder: found as Safe, deleted, put back by Undo, then removed.
+#[cfg(windows)]
+#[test]
+fn task_left_behind() {
+    let pid = std::process::id();
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let base = std::env::temp_dir().join(format!("sift-task-{pid}-{nanos}"));
+    let b = base.to_string_lossy().into_owned();
+    let pl = places(&b);
+    let install = format!(r"{b}\pf\Zq{pid} Widget");
+    std::fs::create_dir_all(&install).unwrap();
+    std::fs::write(format!(r"{install}\widget.exe"), b"x").unwrap();
+    let task_id = format!(r"\Sift test {pid} Widget");
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Sift test task; safe to delete.</Description></RegistrationInfo>
+  <Triggers><TimeTrigger><StartBoundary>2099-01-01T00:00:00</StartBoundary><Enabled>false</Enabled></TimeTrigger></Triggers>
+  <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings><Enabled>false</Enabled></Settings>
+  <Actions Context="Author"><Exec><Command>"{install}\widget.exe"</Command><Arguments>--test</Arguments></Exec></Actions>
+</Task>"#
+    );
+    crate::tasks::import(&task_id, &xml).unwrap();
+
+    let trace = Trace {
+        id: format!("HKCU|64|SiftTaskTest{pid}"),
+        name: format!("Zq{pid} Widget"),
+        publisher: None,
+        install_location: Some(install.clone()),
+        uninstall_command: None,
+        display_icon: None,
+    };
+    let items = find(&trace, false, &pl, &[], &[]);
+    let found = items.iter().find(|i| i.kind == LeftoverKind::Task && i.location.eq_ignore_ascii_case(&task_id)).cloned();
+
+    let db = base.join("db.sqlite");
+    crate::db::init(&db).unwrap();
+    let conn = crate::db::open(&db).unwrap();
+    let session = Session { trace, forced: false, items: items.clone() };
+    let report = found.as_ref().map(|f| remove(&conn, &session, &[f.id], false, false, &crate::removal::Permanent, &pl, &[]));
+    let gone = crate::tasks::xml(&task_id).ok().flatten().is_none();
+    let undone = report.as_ref().and_then(|r| r.as_ref().ok()).and_then(|r| r.change_id).map(|id| crate::changes::undo(&conn, id, false));
+    let back = crate::tasks::xml(&task_id).ok().flatten();
+
+    // Clean up before asserting.
+    let _ = crate::tasks::delete(&task_id);
+    drop(conn);
+    let _ = std::fs::remove_dir_all(&base);
+
+    let found = found.unwrap_or_else(|| panic!("task not found among {:?}", items.iter().map(|i| &i.location).collect::<Vec<_>>()));
+    assert_eq!(found.level, SafetyLevel::Safe);
+    let report = report.unwrap().unwrap();
+    assert_eq!(report.results[0].outcome, "removed", "{:?}", report.results);
+    assert!(gone, "the task should be deleted");
+    assert!(matches!(undone, Some(Ok(crate::changes::UndoOutcome::Done { .. }))), "{undone:?}");
+    let back = back.expect("undo should register the task again");
+    assert!(back.contains("--test"), "{back}");
 }

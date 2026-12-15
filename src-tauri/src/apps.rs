@@ -219,7 +219,7 @@ pub fn list() -> Vec<InstalledApp> {
 }
 
 #[cfg(windows)]
-fn desktop_apps() -> Vec<InstalledApp> {
+pub(crate) fn desktop_apps() -> Vec<InstalledApp> {
     use crate::winreg::{Hive, Key, View};
 
     let sources = [
@@ -305,7 +305,7 @@ fn desktop_apps() -> Vec<InstalledApp> {
 }
 
 #[cfg(not(windows))]
-fn desktop_apps() -> Vec<InstalledApp> {
+pub(crate) fn desktop_apps() -> Vec<InstalledApp> {
     Vec::new()
 }
 

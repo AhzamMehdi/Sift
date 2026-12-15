@@ -13,6 +13,7 @@ import { G, Glyph, SafetyIndicator } from "./win/Glyph";
 import { reveal } from "./tabs/shared";
 import { SignInDialog } from "./SignIn";
 import { LeftoversDialog } from "./LeftoversDialog";
+import { TrackInstallDialog } from "./TrackInstallDialog";
 
 const close = () => setState({ dialog: null });
 
@@ -29,6 +30,7 @@ export function DialogHost() {
   if (dialog === "changes") return <ChangeHistoryDialog />;
   if (dialog === "restorePoint") return <RestorePointDialog />;
   if (dialog === "leftovers") return <LeftoversDialog />;
+  if (dialog === "trackInstall") return <TrackInstallDialog />;
   return null;
 }
 

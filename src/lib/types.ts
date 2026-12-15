@@ -519,7 +519,7 @@ export type UndoOutcome = { status: "done"; area: ChangeArea | null; title: stri
 export type RestorePoint = { status: "created"; sequence: number } | { status: "off" };
 
 /** What an uninstalled app left behind (src-tauri/src/leftovers.rs). */
-export type LeftoverKind = "folder" | "shortcut" | "registryKey" | "registryValue";
+export type LeftoverKind = "folder" | "shortcut" | "registryKey" | "registryValue" | "task" | "service";
 
 export interface Leftover {
   id: number;
@@ -550,7 +550,7 @@ export interface LeftoverResult {
 
 export interface LeftoverRemoval {
   results: LeftoverResult[];
-  /** Change history entry for the registry part, for Undo. */
+  /** Change history entry for the registry, service and task part, for Undo. */
   changeId: number | null;
   restorePoint: number | null;
   recycledBytes: number;
@@ -562,5 +562,24 @@ export interface UninstalledApp {
   id: string;
   name: string;
   publisher: string | null;
+  /** When Sift uninstalled it; for one uninstalled elsewhere, when its install was recorded. */
   atMs: number;
+  /** Uninstalled outside Sift; known from a recorded install. */
+  outside: boolean;
+}
+
+/** Install tracking (src-tauri/src/leftovers/tracking.rs). */
+export interface TrackResult {
+  /** Apps that appeared during the install; nothing is recorded without one. */
+  apps: { id: string; name: string }[];
+  /** What the install added. */
+  items: { kind: LeftoverKind; location: string }[];
+  saved: boolean;
+}
+
+export interface RecordedInstall {
+  appId: string;
+  atMs: number;
+  /** How many things the install added. */
+  items: number;
 }

@@ -14,9 +14,20 @@ const GROUPS: { kinds: LeftoverKind[]; title: string; g: string }[] = [
   { kinds: ["folder"], title: "Folders", g: G.folder },
   { kinds: ["shortcut"], title: "Shortcuts", g: G.link },
   { kinds: ["registryKey", "registryValue"], title: "Registry", g: G.settings },
+  { kinds: ["service", "task"], title: "Services and tasks", g: G.services },
 ];
 
-const isRegistry = (i: Leftover) => i.kind === "registryKey" || i.kind === "registryValue";
+/** What Undo can put back: registry entries, services and tasks, as a phrase. */
+function savedKinds(items: Leftover[]): string | null {
+  const parts = [
+    items.some((i) => i.kind === "registryKey" || i.kind === "registryValue") && "registry entries",
+    items.some((i) => i.kind === "service") && "services",
+    items.some((i) => i.kind === "task") && "scheduled tasks",
+  ].filter((p): p is string => !!p);
+  if (parts.length === 0) return null;
+  const text = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  return text[0].toUpperCase() + text.slice(1);
+}
 
 export function LeftoversDialog() {
   const appId = useApp((s) => s.leftoversFor);
@@ -156,7 +167,8 @@ export function LeftoversDialog() {
             Sift found {scan.items.length === 1 ? "1 thing" : `${formatCount(scan.items.length)} things`} {scan.name} left behind. Generally safe items are selected;
             check Review first items before you select them.
             <div style={{ color: "var(--text-2)" }}>
-              Folders and shortcuts go to the Recycle Bin. Registry entries are saved first, so File &gt; Change history can put them back.
+              Folders and shortcuts go to the Recycle Bin. Registry entries, services and scheduled tasks are saved first, so File &gt; Change
+              history can put them back.
             </div>
             {scan.forced && (
               <div className="mt-[4px]" style={{ color: "var(--text-2)" }}>
@@ -257,13 +269,16 @@ function RecentUninstalls({ recent }: { recent: UninstalledApp[] | null }) {
   if (recent.length === 0)
     return (
       <p>
-        No apps to look at yet. When an app's uninstaller finishes in Sift, Sift offers to look for what it left behind. For an app whose uninstaller is
-        missing, select it in Installed Apps and choose Remove what's left.
+        No apps to look at yet. When an app's uninstaller finishes in Sift, Sift offers to look for what it left behind; apps whose install Sift
+        recorded (Track an install) appear here once they're uninstalled, however that happened. For an app whose uninstaller is missing, select it in
+        Installed Apps and choose Remove what's left.
       </p>
     );
   return (
     <>
-      <p className="mb-[7px]">Apps you uninstalled with Sift. Choose one to look for what it left behind.</p>
+      <p className="mb-[7px]">
+        Apps you uninstalled with Sift, and apps whose install Sift recorded that are gone now. Choose one to look for what it left behind.
+      </p>
       <div className="max-h-[330px] overflow-y-auto border" style={{ borderColor: "var(--line)" }}>
         {recent.map((a) => (
           <div key={a.id} className="flex items-center gap-[7px] px-[7px] py-[5px]" style={{ borderBottom: "1px solid var(--line)" }}>
@@ -273,7 +288,8 @@ function RecentUninstalls({ recent }: { recent: UninstalledApp[] | null }) {
                 {a.name}
               </div>
               <div style={{ color: "var(--text-2)" }}>
-                {a.publisher ? `${a.publisher} · ` : ""}Uninstalled {formatDate(a.atMs)}
+                {a.publisher ? `${a.publisher} · ` : ""}
+                {a.outside ? `Uninstalled outside Sift; install recorded ${formatDate(a.atMs)}` : `Uninstalled ${formatDate(a.atMs)}`}
               </div>
             </div>
             <button type="button" className="btn small shrink-0" onClick={() => openLeftovers(a.id)}>
@@ -290,10 +306,7 @@ function LeftoverResults({ scan, report, undone, onUndo }: { scan: LeftoverScan;
   const removed = report.results.filter((r) => r.outcome === "removed");
   const problems = report.results.filter((r) => r.outcome !== "removed");
   const item = (id: number) => scan.items.find((i) => i.id === id);
-  const registry = removed.some((r) => {
-    const i = item(r.id);
-    return i && isRegistry(i);
-  });
+  const saved = savedKinds(removed.map((r) => item(r.id)).filter((i): i is Leftover => !!i));
   return (
     <div className="flex flex-col gap-[9px]">
       <div className="flex gap-[11px]">
@@ -309,13 +322,13 @@ function LeftoverResults({ scan, report, undone, onUndo }: { scan: LeftoverScan;
             </div>
           )}
           {report.restorePoint != null && <div style={{ color: "var(--text-2)" }}>Restore point made first (number {report.restorePoint}).</div>}
-          {registry && report.changeId != null && (
+          {saved && report.changeId != null && (
             <div className="mt-[4px]">
               {undone ? (
-                "The registry entries are back."
+                `${saved} are back.`
               ) : (
                 <>
-                  Registry entries were saved first.{" "}
+                  {saved} were saved first.{" "}
                   <button type="button" className="link" onClick={onUndo}>
                     Put them back
                   </button>

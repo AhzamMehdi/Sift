@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { formatBytes, formatDay } from "../lib/format";
-import { copyText, loadApps, openContextMenu, openInAnalyzer, openLeftovers, uninstallApp, useApp, setSelection } from "../lib/store";
+import { copyText, loadApps, openContextMenu, openInAnalyzer, openLeftovers, setState, uninstallApp, useApp, setSelection } from "../lib/store";
 import type { AppSource, IconRequest, InstalledApp } from "../lib/types";
 import { Dialog, EmptyState, InfoBar, PropRow, SearchField, Splitter, ToolButton, ToolSep, usePaneWidth } from "../win/Controls";
 import { G, Glyph, SafetyIndicator, SafetyNote, ShellIcon } from "../win/Glyph";
@@ -198,6 +198,12 @@ export function AppsTab() {
           <ToolButton glyph={G.delete} label={uninstallLabel(sel)} onClick={() => sel && askUninstall(sel)} disabled={!sel || !!cantUninstall(sel)} />
         </span>
         <ToolButton glyph={G.broom} label="Leftovers…" onClick={() => openLeftovers(null)} title="Look for what uninstalled apps left behind" />
+        <ToolButton
+          glyph={G.play}
+          label="Track an install…"
+          onClick={() => setState({ dialog: "trackInstall" })}
+          title="Record what an app's installer adds, so uninstalling it later leaves nothing behind"
+        />
         <ToolSep />
         <ToolButton glyph={G.reveal} label="Open install folder" onClick={() => sel && openInstallFolder(sel)} disabled={!sel?.installLocation} />
         <ToolButton
@@ -334,9 +340,15 @@ function PackageProps({ app: a }: { app: InstalledApp }) {
 }
 
 function DesktopProps({ app: a }: { app: InstalledApp }) {
+  const recorded = useApp((s) => s.recordedInstalls[a.id]);
   return (
     <div className="mt-3 border-t pt-2" style={{ borderColor: "var(--line)" }}>
       <PropRow label="Version">{a.version ?? "Not reported"}</PropRow>
+      {recorded && (
+        <PropRow label="Install recorded">
+          {formatDay(recorded.atMs)} ({recorded.items === 1 ? "1 thing" : `${recorded.items} things`} added)
+        </PropRow>
+      )}
       <PropRow label="Installed on">
         {formatDay(a.installedMs)}
         {a.installedFromKeyTime && <span style={{ color: "var(--text-2)" }}> (estimated)</span>}

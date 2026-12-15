@@ -1,15 +1,21 @@
 //! Windows services (not drivers), read from the Service Control Manager.
 //!
-//! The one change Sift makes is how a service starts: Automatic (with Windows) or Manual
-//! (when something needs it), as the Services console does. It never sets a service to
-//! Disabled, never starts or stops one, and leaves Windows' own services alone.
+//! The one change Sift makes to a service that is in use is how it starts: Automatic (with
+//! Windows) or Manual (when something needs it), as the Services console does. It never
+//! sets a service to Disabled, never starts or stops one, and leaves Windows' own services
+//! alone.
+//!
+//! Leftover cleanup (`leftovers.rs`) also deletes a stopped service an uninstalled app left
+//! behind: `remove` saves its settings and its whole registry key first, and `recreate`
+//! puts it back for Undo. Services that run as a user account (whose password Sift can't
+//! read) are never deleted.
 
 use std::path::Path;
 
 use serde::Serialize;
 
 use crate::apps::AppSafety;
-use crate::changes::Change;
+use crate::changes::{Change, KeySnapshot};
 use crate::error::{AppError, AppResult};
 use crate::safety::SafetyLevel;
 use crate::startup::{in_windows_folder, is_hardware, is_security, is_updater};
@@ -50,6 +56,43 @@ pub struct ServiceItem {
     /// One of Windows' own services (its program is in the Windows folder).
     pub windows: bool,
     pub safety: AppSafety,
+}
+
+/// Everything needed to create a deleted service again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceSnapshot {
+    pub display_name: String,
+    /// SERVICE_WIN32_OWN_PROCESS and so on.
+    pub kind: u32,
+    /// SERVICE_AUTO_START, SERVICE_DEMAND_START...
+    pub start: u32,
+    pub error_control: u32,
+    /// The image path exactly as registered.
+    pub binary_path: String,
+    pub load_order_group: String,
+    pub dependencies: Vec<String>,
+    pub account: String,
+    /// `HKLM\SYSTEM\CurrentControlSet\Services\<id>` with all its values and subkeys
+    /// (description, failure actions, parameters...).
+    pub key: KeySnapshot,
+}
+
+/// Where Windows keeps a service's settings, below HKLM.
+pub fn service_key(id: &str) -> String {
+    format!(r"SYSTEM\CurrentControlSet\Services\{id}")
+}
+
+/// Accounts that need no password, so a deleted service running as one can be created again.
+pub fn built_in_account(account: &str) -> bool {
+    let a = account.trim().to_lowercase();
+    a.is_empty()
+        || matches!(
+            a.as_str(),
+            "localsystem" | r".\localsystem" | r"nt authority\system" | r"nt authority\localservice" | r"nt authority\local service"
+                | r"nt authority\networkservice" | r"nt authority\network service"
+        )
+        || a.starts_with(r"nt service\")
 }
 
 /// A service's image path as a normal command line: `\??\` and `\SystemRoot\` prefixes and
@@ -129,6 +172,8 @@ fn finish(mut s: ServiceItem) -> ServiceItem {
 #[cfg(windows)]
 mod scm {
     use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER, ERROR_MORE_DATA, GetLastError};
+    use windows_sys::Win32::Storage::FileSystem::DELETE;
+    use windows_sys::Win32::System::Services::{CreateServiceW, DeleteService, SC_MANAGER_CREATE_SERVICE};
     use windows_sys::Win32::System::Services::{
         CloseServiceHandle, ChangeServiceConfigW, ENUM_SERVICE_STATUS_PROCESSW, EnumServicesStatusExW, OpenSCManagerW, OpenServiceW,
         QUERY_SERVICE_CONFIGW, QueryServiceConfig2W, QueryServiceConfigW, SC_ENUM_PROCESS_INFO, SC_HANDLE, SC_MANAGER_CONNECT,
@@ -384,6 +429,170 @@ mod scm {
         Ok(updated)
     }
 
+    const ERROR_SERVICE_DOES_NOT_EXIST: u32 = 1060;
+    const ERROR_SERVICE_MARKED_FOR_DELETE: u32 = 1072;
+    const ERROR_SERVICE_EXISTS: u32 = 1073;
+
+    fn needs_admin(what: &str) -> AppError {
+        if crate::platform::is_elevated() {
+            AppError::InvalidInput(format!("Windows doesn't let Sift {what}, even as administrator."))
+        } else {
+            AppError::NeedsAdmin(format!("Windows only lets an administrator {what}. Choose File > Restart as administrator, then try again."))
+        }
+    }
+
+    /// Is a service with this key name installed? One Windows is deleting counts as gone.
+    pub fn exists(id: &str) -> AppResult<bool> {
+        let scm = manager(SC_MANAGER_CONNECT)?;
+        match open(&scm, id, SERVICE_QUERY_STATUS) {
+            Ok(_) => Ok(true),
+            Err(ERROR_SERVICE_DOES_NOT_EXIST | ERROR_SERVICE_MARKED_FOR_DELETE) => Ok(false),
+            // It's there, but this account may not look at it.
+            Err(ERROR_ACCESS_DENIED) => Ok(true),
+            Err(code) => Err(AppError::Internal(format!("Windows didn't open the service (error {code})."))),
+        }
+    }
+
+    /// A list of null-terminated strings, ended by an empty one (REG_MULTI_SZ layout).
+    ///
+    /// SAFETY: `p` is null or points at such a list.
+    unsafe fn read_multi(p: *const u16) -> Vec<String> {
+        let mut out = Vec::new();
+        if p.is_null() {
+            return out;
+        }
+        let mut at = p;
+        loop {
+            // SAFETY: each string ends in a terminator; the list ends with an empty string.
+            let s = unsafe { read_wide(at) };
+            if s.is_empty() {
+                return out;
+            }
+            at = unsafe { at.add(s.encode_utf16().count() + 1) };
+            out.push(s);
+        }
+    }
+
+    /// Delete a stopped service an app left behind. Returns everything needed to create it
+    /// again; nothing is deleted unless all of it could be read.
+    pub fn remove(id: &str) -> AppResult<ServiceSnapshot> {
+        let scm = manager(SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE)?;
+        let item = find(&scm, id)?;
+        if item.windows {
+            return Err(AppError::InvalidInput("Sift doesn't delete Windows' own services.".into()));
+        }
+        if item.running {
+            return Err(AppError::InvalidInput("It's running, so something still uses it. Sift only deletes services that are stopped.".into()));
+        }
+        let service = match open(&scm, id, SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS | DELETE) {
+            Ok(h) => h,
+            Err(ERROR_ACCESS_DENIED) => return Err(needs_admin("delete services")),
+            Err(code) => return Err(AppError::Internal(format!("Windows didn't open the service (error {code})."))),
+        };
+        let h = service.0;
+        // SAFETY: valid handle; the buffer is sized by the first call.
+        let config = query(|p, n, need| unsafe { QueryServiceConfigW(h, p.cast(), n, need) })
+            .ok_or_else(|| AppError::Internal("Windows didn't describe the service.".into()))?;
+        // SAFETY: the buffer starts with a QUERY_SERVICE_CONFIGW whose strings point into it.
+        let mut snapshot = unsafe {
+            let c = &*(config.as_ptr() as *const QUERY_SERVICE_CONFIGW);
+            ServiceSnapshot {
+                display_name: read_wide(c.lpDisplayName),
+                kind: c.dwServiceType,
+                start: c.dwStartType,
+                error_control: c.dwErrorControl,
+                binary_path: read_wide(c.lpBinaryPathName),
+                load_order_group: read_wide(c.lpLoadOrderGroup),
+                dependencies: read_multi(c.lpDependencies),
+                account: read_wide(c.lpServiceStartName),
+                key: KeySnapshot { values: Vec::new(), keys: Vec::new() },
+            }
+        };
+        if snapshot.kind & SERVICE_WIN32 == 0 {
+            return Err(AppError::InvalidInput("It's a driver. Sift doesn't delete drivers.".into()));
+        }
+        if !built_in_account(&snapshot.account) {
+            return Err(AppError::InvalidInput(format!(
+                "It runs as {}, whose password Sift can't put back, so it doesn't delete it.",
+                snapshot.account
+            )));
+        }
+        snapshot.key = match crate::winreg::read_tree(crate::winreg::Hive::LocalMachine, &service_key(id), crate::winreg::View::Native) {
+            Ok(Some(k)) => k,
+            Ok(None) => return Err(AppError::Internal("Its settings weren't found in the registry.".into())),
+            Err(_) => return Err(AppError::InvalidInput("Part of its settings can't be read, so it wasn't deleted: Sift only removes what it can put back.".into())),
+        };
+        // SAFETY: valid handle opened with DELETE.
+        if unsafe { DeleteService(h) } == 0 {
+            let code = unsafe { GetLastError() };
+            return Err(match code {
+                ERROR_ACCESS_DENIED => needs_admin("delete services"),
+                ERROR_SERVICE_MARKED_FOR_DELETE => AppError::InvalidInput("Windows is already deleting it.".into()),
+                code => AppError::Internal(format!("Windows didn't delete the service (error {code}).")),
+            });
+        }
+        tracing::info!(id, "service deleted");
+        Ok(snapshot)
+    }
+
+    /// Create a deleted service again, then put back the rest of its registry key (Undo of
+    /// `remove`). It isn't started.
+    pub fn recreate(id: &str, s: &ServiceSnapshot) -> AppResult<()> {
+        let scm = match manager(SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE) {
+            Ok(h) => h,
+            Err(_) => return Err(needs_admin("create services")),
+        };
+        let opt = |v: &str| if v.is_empty() { None } else { Some(wide(v)) };
+        let ptr = |v: &Option<Vec<u16>>| v.as_ref().map_or(std::ptr::null(), |w| w.as_ptr());
+        let name = wide(id);
+        let display = opt(&s.display_name);
+        let binary = wide(&s.binary_path);
+        let group = opt(&s.load_order_group);
+        let account = opt(&s.account);
+        // Dependencies as a double-null-terminated list.
+        let deps: Option<Vec<u16>> = (!s.dependencies.is_empty()).then(|| {
+            let mut w: Vec<u16> = s.dependencies.iter().flat_map(|d| d.encode_utf16().chain(std::iter::once(0))).collect();
+            w.push(0);
+            w
+        });
+        // SAFETY: valid manager handle; every string is null-terminated and outlives the
+        // call; a null password suits the built-in accounts `remove` allows.
+        let h = unsafe {
+            CreateServiceW(
+                scm.0,
+                name.as_ptr(),
+                ptr(&display),
+                SERVICE_QUERY_STATUS,
+                s.kind,
+                s.start,
+                s.error_control,
+                binary.as_ptr(),
+                ptr(&group),
+                std::ptr::null_mut(),
+                ptr(&deps),
+                ptr(&account),
+                std::ptr::null(),
+            )
+        };
+        if h.is_null() {
+            let code = unsafe { GetLastError() };
+            return Err(match code {
+                ERROR_ACCESS_DENIED => needs_admin("create services"),
+                ERROR_SERVICE_EXISTS => AppError::InvalidInput(format!("A service called {id} is installed again.")),
+                ERROR_SERVICE_MARKED_FOR_DELETE => {
+                    AppError::InvalidInput("Windows hasn't finished deleting it yet. Restart Windows, then undo again.".into())
+                }
+                code => AppError::Internal(format!("Windows didn't create the service (error {code}).")),
+            });
+        }
+        drop(Handle(h));
+        crate::winreg::write_tree(crate::winreg::Hive::LocalMachine, &service_key(id), crate::winreg::View::Native, &s.key).map_err(|code| {
+            AppError::Internal(format!("The service is back, but some of its settings weren't (error {code})."))
+        })?;
+        tracing::info!(id, "service created again");
+        Ok(())
+    }
+
     /// Set the start type, and the delayed-start flag when given. Nothing else changes.
     fn write_start(scm: &Handle, item: &ServiceItem, start: u32, delayed: Option<bool>) -> AppResult<()> {
         let service = match open(scm, &item.id, SERVICE_CHANGE_CONFIG | SERVICE_QUERY_CONFIG) {
@@ -432,7 +641,22 @@ mod scm {
 }
 
 #[cfg(windows)]
-pub use scm::{get, list, restore_start, set_automatic};
+pub use scm::{exists, get, list, recreate, remove, restore_start, set_automatic};
+
+#[cfg(not(windows))]
+pub fn exists(_: &str) -> AppResult<bool> {
+    Ok(false)
+}
+
+#[cfg(not(windows))]
+pub fn remove(_: &str) -> AppResult<ServiceSnapshot> {
+    Err(AppError::InvalidInput("Services can only be changed on Windows.".into()))
+}
+
+#[cfg(not(windows))]
+pub fn recreate(_: &str, _: &ServiceSnapshot) -> AppResult<()> {
+    Err(AppError::InvalidInput("Services can only be changed on Windows.".into()))
+}
 
 #[cfg(not(windows))]
 pub fn list() -> AppResult<Vec<ServiceItem>> {

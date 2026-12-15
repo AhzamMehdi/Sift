@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS removal_log (
 );
 "#;
 
-/// Change history (changes.rs) and uninstalled apps (leftovers.rs). New tables only, so the schema version stays at 3: builds
+/// Change history (changes.rs), uninstalled apps (leftovers.rs) and recorded installs (leftovers/tracking.rs). New tables only, so the schema version stays at 3: builds
 /// before 0.1.2 open the same database and ignore them. Kept when scan history is cleared.
 const SCHEMA_CHANGES: &str = r#"
 CREATE TABLE IF NOT EXISTS change_sets (
@@ -113,6 +113,15 @@ CREATE TABLE IF NOT EXISTS uninstalled_apps (
     id      TEXT    PRIMARY KEY,
     at_ms   INTEGER NOT NULL,
     detail  TEXT    NOT NULL
+);
+
+-- Installs Sift watched: the apps that appeared and what the install added (JSON,
+-- leftovers/tracking.rs), for the leftover search when those apps are uninstalled.
+CREATE TABLE IF NOT EXISTS install_records (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    at_ms   INTEGER NOT NULL,
+    apps    TEXT    NOT NULL,
+    added   TEXT    NOT NULL
 );
 "#;
 

@@ -4,6 +4,10 @@
 //! `set_enabled` changes only the task's Enabled flag, as Task Scheduler's Enable and
 //! Disable do: the task, its triggers and its program are untouched, so a change is always
 //! reversible here or in Task Scheduler.
+//!
+//! Leftover cleanup (`leftovers.rs`) also deletes tasks an uninstalled app left behind:
+//! `delete` returns the task's XML first, and `import` registers it again for Undo. Tasks
+//! that keep a saved password are never deleted, since they couldn't be put back.
 
 use std::path::Path;
 
@@ -46,6 +50,9 @@ pub struct ScheduledTask {
     /// One of Windows' own tasks (in `\Microsoft\Windows\`).
     pub windows: bool,
     pub safety: AppSafety,
+    /// It runs with a saved password, which Sift can't read back: never deleted.
+    #[serde(skip)]
+    pub stored_password: bool,
 }
 
 /// Task Scheduler's "has not run yet" result.
@@ -173,8 +180,9 @@ mod com {
     use windows::Win32::Foundation::{E_ACCESSDENIED, VARIANT_BOOL, VARIANT_FALSE, VARIANT_TRUE};
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
     use windows::Win32::System::TaskScheduler::{
-        IExecAction, IRegisteredTask, ITaskFolder, ITaskService, TASK_ACTION_COM_HANDLER, TASK_ACTION_EXEC, TASK_ACTION_TYPE, TASK_ENUM_HIDDEN,
-        TASK_RUNLEVEL_HIGHEST, TASK_RUNLEVEL_TYPE, TASK_STATE_RUNNING, TASK_TRIGGER_TYPE2, TaskScheduler,
+        IExecAction, IRegisteredTask, ITaskFolder, ITaskService, TASK_ACTION_COM_HANDLER, TASK_ACTION_EXEC, TASK_ACTION_TYPE, TASK_CREATE,
+        TASK_ENUM_HIDDEN, TASK_LOGON_PASSWORD, TASK_LOGON_TYPE, TASK_RUNLEVEL_HIGHEST, TASK_RUNLEVEL_TYPE, TASK_STATE_RUNNING,
+        TASK_TRIGGER_TYPE2, TaskScheduler,
     };
     use windows::Win32::System::Variant::{VARIANT, VT_I4};
     use windows::core::{BSTR, Interface};
@@ -289,6 +297,7 @@ mod com {
                 last_run: None,
                 next_run: t.NextRunTime().ok().and_then(ole_date_to_local),
                 safety: AppSafety { level: SafetyLevel::Safe, reason: String::new() },
+                stored_password: false,
                 id,
             };
             if task.last_result != Some(SCHED_S_TASK_HAS_NOT_RUN) {
@@ -343,6 +352,8 @@ mod com {
                     task.run_as = run_as_label(&user, &group);
                     let mut level = TASK_RUNLEVEL_TYPE(0);
                     task.highest_privileges = principal.RunLevel(&mut level).is_ok() && level == TASK_RUNLEVEL_HIGHEST;
+                    let mut logon = TASK_LOGON_TYPE(0);
+                    task.stored_password = principal.LogonType(&mut logon).is_ok() && logon == TASK_LOGON_PASSWORD;
                 }
                 if let Ok(settings) = def.Settings() {
                     let mut hidden = VARIANT_BOOL(0);
@@ -393,6 +404,91 @@ mod com {
         change(id, enabled, None).map(|(task, _)| task)
     }
 
+    /// Every task's path, without reading the tasks (install tracking compares these).
+    pub fn paths() -> AppResult<Vec<String>> {
+        let _com = Com::init();
+        let service = connect()?;
+        let mut found = Vec::new();
+        walk(&root(&service)?, &mut found);
+        // SAFETY: live IRegisteredTask objects.
+        Ok(found.iter().filter_map(|t| unsafe { t.Path() }.ok().map(|p| p.to_string())).collect())
+    }
+
+    /// Task Scheduler's XML for a task, or None if it isn't registered.
+    pub fn xml(id: &str) -> AppResult<Option<String>> {
+        let _com = Com::init();
+        let service = connect()?;
+        let folder = root(&service)?;
+        // SAFETY: valid folder and path; a missing task is an error, read as None.
+        let Ok(task) = (unsafe { folder.GetTask(&BSTR::from(id)) }) else { return Ok(None) };
+        // SAFETY: live IRegisteredTask.
+        Ok(Some(unsafe { task.Xml() }.map_err(failed)?.to_string()))
+    }
+
+    /// Windows refused: say whether administrator rights would help.
+    fn refused(e: windows::core::Error, what: &str) -> AppError {
+        if e.code() != E_ACCESSDENIED {
+            return failed(e);
+        }
+        if crate::platform::is_elevated() {
+            AppError::InvalidInput(format!("Windows doesn't let Sift {what}, even as administrator."))
+        } else {
+            AppError::NeedsAdmin(format!(
+                "Windows only lets an administrator {what}: it runs for another account or with administrator rights. Choose File > Restart as administrator, then try again."
+            ))
+        }
+    }
+
+    /// Delete a task. Returns its XML, so `import` can put it back.
+    pub fn delete(id: &str) -> AppResult<String> {
+        let _com = Com::init();
+        let service = connect()?;
+        let registered = open(&root(&service)?, id)?;
+        let task = read(&registered).ok_or_else(|| AppError::Internal("Task Scheduler didn't describe this task.".into()))?;
+        if task.windows {
+            return Err(AppError::InvalidInput("Sift doesn't delete Windows' own tasks.".into()));
+        }
+        if task.stored_password {
+            return Err(AppError::InvalidInput("This task runs with a saved password, which Sift couldn't put back, so it doesn't delete it.".into()));
+        }
+        // SAFETY: live IRegisteredTask.
+        let xml = unsafe { registered.Xml() }.map_err(failed)?.to_string();
+        // SAFETY: valid service and folder path.
+        let folder = unsafe { service.GetFolder(&BSTR::from(folder_of(id))) }.map_err(failed)?;
+        // SAFETY: valid folder; the task's own name.
+        unsafe { folder.DeleteTask(&BSTR::from(task.name.as_str()), 0) }.map_err(|e| refused(e, &format!("delete the task {}", task.name)))?;
+        tracing::info!(id, "scheduled task deleted");
+        Ok(xml)
+    }
+
+    /// Register a task again from its XML (Undo of `delete`), with the account and logon
+    /// type the XML names.
+    pub fn import(id: &str, xml: &str) -> AppResult<()> {
+        let _com = Com::init();
+        let service = connect()?;
+        let parent = folder_of(id);
+        let name = id.rsplit('\\').next().unwrap_or(id);
+        // SAFETY: valid service, paths and XML; empty VARIANTs mean "from the definition".
+        unsafe {
+            let folder = match service.GetFolder(&BSTR::from(parent.as_str())) {
+                Ok(f) => f,
+                Err(_) => root(&service)?.CreateFolder(&BSTR::from(parent.as_str()), &VARIANT::default()).map_err(|e| refused(e, "create the task's folder"))?,
+            };
+            let def = service.NewTask(0).map_err(failed)?;
+            def.SetXmlText(&BSTR::from(xml)).map_err(failed)?;
+            let mut logon = TASK_LOGON_TYPE(0);
+            if let Ok(p) = def.Principal() {
+                let _ = p.LogonType(&mut logon);
+            }
+            let empty = VARIANT::default();
+            folder
+                .RegisterTaskDefinition(&BSTR::from(name), &def, TASK_CREATE.0, &empty, &empty, logon, &empty)
+                .map_err(|e| refused(e, &format!("put back the task {name}")))?;
+        }
+        tracing::info!(id, "scheduled task registered again");
+        Ok(())
+    }
+
     /// Set the Enabled flag. `check` is the review acknowledgement, or None to skip the
     /// rating checks (undo). Returns the task now and whether it was enabled before.
     fn change(id: &str, enabled: bool, check: Option<bool>) -> AppResult<(ScheduledTask, bool)> {
@@ -438,7 +534,27 @@ mod com {
 }
 
 #[cfg(windows)]
-pub use com::{get, list, restore_enabled, set_enabled};
+pub use com::{delete, get, import, list, paths, restore_enabled, set_enabled, xml};
+
+#[cfg(not(windows))]
+pub fn paths() -> AppResult<Vec<String>> {
+    Ok(Vec::new())
+}
+
+#[cfg(not(windows))]
+pub fn xml(_: &str) -> AppResult<Option<String>> {
+    Ok(None)
+}
+
+#[cfg(not(windows))]
+pub fn delete(_: &str) -> AppResult<String> {
+    Err(AppError::InvalidInput("Scheduled tasks can only be changed on Windows.".into()))
+}
+
+#[cfg(not(windows))]
+pub fn import(_: &str, _: &str) -> AppResult<()> {
+    Err(AppError::InvalidInput("Scheduled tasks can only be changed on Windows.".into()))
+}
 
 #[cfg(not(windows))]
 pub fn list() -> AppResult<Vec<ScheduledTask>> {
@@ -520,6 +636,7 @@ mod tests {
             last_result: None,
             windows: is_windows_task(id),
             safety: AppSafety { level: SafetyLevel::Safe, reason: String::new() },
+            stored_password: false,
         }
     }
 

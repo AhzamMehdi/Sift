@@ -41,6 +41,8 @@ pub struct AppState {
     pub package_sizes: Arc<Mutex<std::collections::HashMap<String, u64>>>,
     /// The last leftover search, which `remove_leftovers` acts on by item id.
     pub leftovers: Arc<Mutex<Option<crate::leftovers::Session>>>,
+    /// What was on the PC when install tracking started.
+    pub tracking: Arc<Mutex<Option<crate::leftovers::tracking::Snapshot>>>,
 }
 
 impl AppState {
@@ -59,6 +61,7 @@ impl AppState {
             uninstall_watch: Arc::new(Mutex::new(std::collections::HashSet::new())),
             package_sizes: Arc::new(Mutex::new(std::collections::HashMap::new())),
             leftovers: Arc::new(Mutex::new(None)),
+            tracking: Arc::new(Mutex::new(None)),
         }
     }
 

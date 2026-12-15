@@ -12,6 +12,8 @@ import type {
   LeftoverRemoval,
   LeftoverScan,
   UninstalledApp,
+  TrackResult,
+  RecordedInstall,
   CloseAction,
   RestorePoint,
   UndoOutcome,
@@ -174,6 +176,11 @@ export const api = {
   findLeftovers: (id: string) => invoke<LeftoverScan>("find_leftovers", { id }),
   removeLeftovers: (ids: number[], acknowledgeReview: boolean, restorePoint: boolean) =>
     invoke<LeftoverRemoval>("remove_leftovers", { ids, acknowledgeReview, restorePoint }),
+  // Install tracking: a snapshot before, one after, and what changed.
+  startTracking: () => invoke<void>("start_tracking"),
+  finishTracking: () => invoke<TrackResult>("finish_tracking"),
+  cancelTracking: () => invoke<void>("cancel_tracking"),
+  recordedInstalls: () => invoke<RecordedInstall[]>("recorded_installs"),
   /** Starts the app's own uninstaller; progress arrives as "app-uninstall" events. */
   uninstallApp: (id: string, acknowledgeReview: boolean) => invoke<UninstallStarted>("uninstall_app", { id, acknowledgeReview }),
 };
