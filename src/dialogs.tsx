@@ -39,11 +39,11 @@ function CloseDialog() {
     <Dialog
       title="Close Sift"
       onClose={close}
-      width={440}
+      width={400}
       buttons={
         <>
           <button type="button" className="btn default" onClick={() => choose("tray")}>
-            Keep running in the tray
+            Keep running
           </button>
           <button type="button" className="btn" onClick={() => choose("exit")}>
             Exit Sift
@@ -54,16 +54,13 @@ function CloseDialog() {
         </>
       }
     >
-      <p>
-        Sift can keep running in the notification area, next to the clock. A scan keeps going, and clicking Sift's icon there shows free space and
-        opens any tool. Right-click the icon for more, including Exit.
-      </p>
+      <p>Keep Sift running next to the clock? Scans keep going while the window is closed.</p>
       <p className="mt-[7px]" style={{ color: "var(--text-2)" }}>
-        Windows may hide new icons: click the ^ arrow next to the clock to find Sift, then drag it onto the taskbar to keep it in view.
+        Can't see the icon? Click ^ next to the clock.
       </p>
       <label className="mt-[11px] flex items-center gap-[7px]">
         <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-        Don't ask again (change it in Tools &gt; Options)
+        Don't ask again
       </label>
     </Dialog>
   );
