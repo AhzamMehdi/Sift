@@ -9,10 +9,11 @@ Filesystem intelligence and storage analysis for Windows 10/11.
 Built with Rust + Tauri 2 + React + TypeScript + d3-hierarchy.
 
 **Sift changes nothing unless you ask.** It reads file information, the registry and the
-shell. It changes things in four ways, each only when you ask: deleting files and folders
-you pick from a scan (safe removal), cleaning junk (Junk Cleaner), turning a startup app on
-or off (Startup), and uninstalling an app (Installed Apps: the app's own uninstaller, or
-Windows' package manager for Microsoft Store apps).
+shell. It changes things in five ways, each only when you ask: deleting files and folders
+you pick from a scan (safe removal), cleaning junk (Junk Cleaner), turning a startup app or
+scheduled task on or off and making a service start automatically or manually (Startup),
+and uninstalling an app (Installed Apps: the app's own uninstaller, or Windows' package
+manager for Microsoft Store apps).
 
 ## VORP account (off for now)
 
@@ -65,7 +66,7 @@ A traditional Windows desktop layout, following Microsoft's Win32 guidelines (Se
 | Disk Analyzer | Tree list over a treemap, address bar, details pane, search | Scan database |
 | Junk Cleaner | Temp files, Windows/browser/app caches, thumbnails, logs, Recycle Bin; Clean deletes them | Walk of known locations, `SHQueryRecycleBin`, `SHEmptyRecycleBin` |
 | Installed Apps | Desktop and Microsoft Store apps: name, publisher, source, install date, size, version, safety; Uninstall | Uninstall registry keys (+ measured folder size from scans); Windows' package manager for Store and other packaged apps |
-| Startup | Startup apps with the enabled state Task Manager uses; Enable/Disable | Run keys, Startup folders, `StartupApproved` |
+| Startup | Show: startup apps with the enabled state Task Manager uses; scheduled tasks; services. Enable/Disable, or Automatic/Manual for services | Run keys, Startup folders, `StartupApproved`; Task Scheduler (COM); Service Control Manager |
 | Large Files | Largest files by size and type | Scan database |
 | Duplicates | Same-size candidates, verified byte for byte on request | Scan database + read-only file comparison |
 | Empty Folders | Topmost folders with no files or links anywhere inside | Scan database |
@@ -129,6 +130,34 @@ utilities, apps whose program is missing) need a confirmation. Apps that start f
 users are registered under HKLM, so changing them needs File > Restart as administrator.
 RunOnce entries have no enabled state and can't be changed. `winreg::set_binary` is the
 only registry write in Sift.
+
+### Scheduled tasks
+
+Show > Scheduled tasks lists Task Scheduler's tasks, hidden ones included, through its COM
+API (`src-tauri/src/tasks.rs`): when each runs, its last and next run, the program it
+starts, the account it runs as and its folder. Windows' own tasks (`\Microsoft\Windows\`)
+are hidden unless "Show Windows tasks" is ticked.
+
+Enable and Disable change only the task's Enabled flag, as Task Scheduler does; the task,
+its triggers and its program are untouched. Protected tasks (Windows' own, security
+software) are never disabled; Review first tasks (updaters, hardware makers' tasks, tasks
+whose program is missing) need a confirmation. Tasks that run as another account or with
+administrator rights can only be changed by an administrator: when Windows refuses, Sift
+offers File > Restart as administrator.
+
+### Services
+
+Show > Services lists Windows services, not drivers, from the Service Control Manager
+(`src-tauri/src/services.rs`): how each starts, whether it's running, its program and the
+account it runs as. Services whose program is in the Windows folder are Windows' own; they
+are hidden unless "Show Windows services" is ticked.
+
+The one change offered is how a service starts: **Automatic** (with Windows) or **Manual**
+(when an app or Windows needs it), as the Services console does. Sift never sets a service
+to Disabled, never starts or stops one, and never changes Windows' own services or
+security software (Protected). Every other service is Review first, because some apps
+expect their service to be running already, so taking one off Automatic needs a
+confirmation. Changing how a service starts always needs administrator rights.
 
 ## Uninstalling apps
 
@@ -284,6 +313,8 @@ src-tauri/src/
   apps.rs        installed apps from the Uninstall registry keys, plus packages
   packages.rs    Microsoft Store and other packaged apps (package manager), package removal
   startup.rs     startup entries, .lnk parsing, version resources, enable/disable
+  tasks.rs       scheduled tasks through Task Scheduler's COM API, enable/disable
+  services.rs    services from the Service Control Manager, Automatic/Manual start
   uninstall.rs   starts an app's own uninstaller and watches for the app to disappear
   safety.rs      rule-based safety guidance
   vorp.rs        VORP account sign-in, DPAPI-sealed session, usage summary (`vorp` feature)
@@ -305,7 +336,6 @@ src/
   The Duplicates tab detects hard links when it compares contents.
 - Without administrator rights, protected folders are counted as unreadable;
   File > Restart as administrator relaunches Sift elevated.
-- Scheduled tasks and services are not listed yet.
 - Microsoft Store apps are listed for the Windows account Sift runs as; packages installed
   just for other accounts aren't shown.
 - "Scan with Sift" is in the classic menu, so Windows 11 shows it under "Show more

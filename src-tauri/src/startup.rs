@@ -169,21 +169,43 @@ pub fn parse_lnk(data: &[u8]) -> Option<(String, Option<String>)> {
     target.filter(|t| !t.is_empty()).map(|t| (t, args))
 }
 
+// Rules shared by startup apps, scheduled tasks and services. All take lowercase text.
+
+/// A path inside the Windows folder (`C:\Windows\...`).
+pub(crate) fn in_windows_folder(path_lower: &str) -> bool {
+    let windows = &crate::safety::known().windows;
+    !windows.is_empty() && path_lower.starts_with(&format!("{windows}\\"))
+}
+
+/// Security software: antivirus, Windows Security and the like.
+pub(crate) fn is_security(texts: &[&str]) -> bool {
+    const WORDS: [&str; 11] = ["defender", "security", "antivirus", "avast", "avg", "bitdefender", "eset", "kaspersky", "mcafee", "norton", "malwarebytes"];
+    WORDS.iter().any(|w| texts.iter().any(|t| t.contains(w)))
+}
+
+/// A hardware maker's utility (audio, graphics, touchpad...), judged by its publisher.
+pub(crate) fn is_hardware(publisher_lower: &str) -> bool {
+    const MAKERS: [&str; 10] = ["nvidia", "realtek", "intel", "advanced micro devices", "amd", "synaptics", "elan", "logitech", "dolby", "qualcomm"];
+    MAKERS.iter().any(|w| publisher_lower.starts_with(w))
+}
+
+/// Something that keeps an app up to date.
+pub(crate) fn is_updater(texts: &[&str]) -> bool {
+    texts.iter().any(|t| t.contains("update"))
+}
+
 fn classify(name: &str, publisher: Option<&str>, target: Option<&Path>, exists: bool) -> AppSafety {
     let s = |level, reason: &str| AppSafety { level, reason: reason.to_string() };
     let n = name.to_lowercase();
     let p = publisher.unwrap_or("").to_lowercase();
     let t = target.map(|t| t.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let windows = crate::safety::known().windows.clone();
-    if !windows.is_empty() && t.starts_with(&format!("{windows}\\")) {
+    if in_windows_folder(&t) {
         return s(SafetyLevel::Protected, "A Windows component. It should keep starting with Windows.");
     }
-    let security = ["defender", "security", "antivirus", "avast", "avg", "bitdefender", "eset", "kaspersky", "mcafee", "norton", "malwarebytes"];
-    if security.iter().any(|w| n.contains(w) || p.contains(w) || t.contains(w)) {
+    if is_security(&[&n, &p, &t]) {
         return s(SafetyLevel::Protected, "Security software. Keep it starting with Windows so protection stays on.");
     }
-    let hardware = ["nvidia", "realtek", "intel", "advanced micro devices", "amd", "synaptics", "elan", "logitech", "dolby", "qualcomm"];
-    if hardware.iter().any(|w| p.starts_with(w)) {
+    if is_hardware(&p) {
         return s(SafetyLevel::Review, "A hardware utility. Disabling it can turn off device features such as audio controls or touchpad gestures.");
     }
     if target.is_some() && !exists {
@@ -192,8 +214,9 @@ fn classify(name: &str, publisher: Option<&str>, target: Option<&Path>, exists: 
     s(SafetyLevel::Safe, "Disabling a startup app is reversible. The app still works; it just won't start automatically.")
 }
 
+/// A program's CompanyName and FileDescription from its version resource.
 #[cfg(windows)]
-fn version_strings(path: &Path) -> (Option<String>, Option<String>) {
+pub(crate) fn version_strings(path: &Path) -> (Option<String>, Option<String>) {
     use windows_sys::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 
     use crate::winreg::wide;

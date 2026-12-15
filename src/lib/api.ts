@@ -31,6 +31,8 @@ import type {
   SearchResult,
   SortKey,
   StartupItem,
+  ScheduledTask,
+  ServiceItem,
   SystemDetails,
   SystemInfo,
   TreeNode,
@@ -39,6 +41,12 @@ import type {
   VorpUser,
   SignInOutcome,
 } from "./types";
+
+/** The error's code from Rust (see src-tauri/src/error.rs), e.g. "needs_admin". */
+export function errorCode(e: unknown): string | null {
+  if (e && typeof e === "object" && "code" in e) return String((e as AppError).code);
+  return null;
+}
 
 export function errorMessage(e: unknown): string {
   if (e && typeof e === "object" && "message" in e) return String((e as AppError).message);
@@ -101,6 +109,8 @@ export const api = {
   // Tools
   installedApps: () => invoke<InstalledApp[]>("list_installed_apps"),
   startupItems: () => invoke<StartupItem[]>("list_startup_items"),
+  scheduledTasks: () => invoke<ScheduledTask[]>("list_scheduled_tasks"),
+  services: () => invoke<ServiceItem[]>("list_services"),
   junkReport: () => invoke<JunkReport | null>("get_junk_report"),
   measureJunk: () => invoke<JunkReport>("measure_junk"),
   largeFiles: (scanId: number, minSize: number, category: Category | null, limit: number, includeProtected: boolean) =>
@@ -134,6 +144,10 @@ export const api = {
   cancelJunkClean: () => invoke<void>("cancel_junk_clean"),
   setStartupEnabled: (id: string, enabled: boolean, acknowledgeReview: boolean) =>
     invoke<StartupItem>("set_startup_enabled", { id, enabled, acknowledgeReview }),
+  setTaskEnabled: (id: string, enabled: boolean, acknowledgeReview: boolean) =>
+    invoke<ScheduledTask>("set_task_enabled", { id, enabled, acknowledgeReview }),
+  setServiceAutomatic: (id: string, automatic: boolean, acknowledgeReview: boolean) =>
+    invoke<ServiceItem>("set_service_automatic", { id, automatic, acknowledgeReview }),
   /** Starts the app's own uninstaller; progress arrives as "app-uninstall" events. */
   uninstallApp: (id: string, acknowledgeReview: boolean) => invoke<UninstallStarted>("uninstall_app", { id, acknowledgeReview }),
 };

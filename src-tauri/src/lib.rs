@@ -16,8 +16,10 @@ mod platform;
 mod removal;
 mod safety;
 mod scan;
+mod services;
 mod shell;
 mod startup;
+mod tasks;
 mod tools;
 mod uninstall;
 #[cfg(feature = "vorp")]
@@ -135,6 +137,8 @@ pub fn run() {
             cmd_system::take_launch_scan,
             cmd_tools::list_installed_apps,
             cmd_tools::list_startup_items,
+            cmd_tools::list_scheduled_tasks,
+            cmd_tools::list_services,
             cmd_tools::get_junk_report,
             cmd_tools::measure_junk,
             cmd_tools::find_large_files,
@@ -151,6 +155,8 @@ pub fn run() {
             cmd_removal::clean_junk,
             cmd_removal::cancel_junk_clean,
             cmd_removal::set_startup_enabled,
+            cmd_removal::set_task_enabled,
+            cmd_removal::set_service_automatic,
             cmd_removal::uninstall_app,
         ])
         .run(tauri::generate_context!())

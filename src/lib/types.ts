@@ -358,8 +358,60 @@ export interface RuleInfo {
 }
 
 export interface AppError {
+  /** e.g. "needs_admin": Windows refused because Sift isn't running as administrator. */
   code: string;
   message: string;
+}
+
+/** A scheduled task (src-tauri/src/tasks.rs). */
+export interface ScheduledTask {
+  /** Full path in Task Scheduler, e.g. `\Vendor\Updater`. */
+  id: string;
+  name: string;
+  folder: string;
+  description: string | null;
+  publisher: string | null;
+  enabled: boolean;
+  running: boolean;
+  /** When it runs, e.g. "At sign-in". Empty: only when started by hand or by an app. */
+  triggers: string[];
+  command: string | null;
+  actionNote: string | null;
+  targetPath: string | null;
+  targetExists: boolean;
+  runAs: string | null;
+  highestPrivileges: boolean;
+  hidden: boolean;
+  /** Local time, "YYYY-MM-DDTHH:MM:SS". */
+  lastRun: string | null;
+  nextRun: string | null;
+  lastResult: number | null;
+  /** One of Windows' own tasks. */
+  windows: boolean;
+  safety: AppSafety;
+}
+
+export type ServiceStart = "automatic" | "delayed" | "manual" | "disabled" | "other";
+
+/** A Windows service (src-tauri/src/services.rs). */
+export interface ServiceItem {
+  /** The service's key name. */
+  id: string;
+  name: string;
+  description: string | null;
+  publisher: string | null;
+  start: ServiceStart;
+  triggered: boolean;
+  running: boolean;
+  processId: number | null;
+  command: string;
+  targetPath: string | null;
+  targetExists: boolean;
+  account: string | null;
+  sharedProcess: boolean;
+  /** One of Windows' own services. */
+  windows: boolean;
+  safety: AppSafety;
 }
 
 export type IconRequest =

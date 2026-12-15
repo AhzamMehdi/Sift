@@ -1,6 +1,7 @@
-//! Commands for the read-only tools: installed apps, startup items, junk
-//! measurement, and analyses over saved scans. Cleaning junk, turning startup apps
-//! on or off and uninstalling apps are in `cmd_removal`.
+//! Commands for the read-only tools: installed apps, startup items, scheduled tasks,
+//! services, junk measurement, and analyses over saved scans. Cleaning junk, turning
+//! startup apps and tasks on or off, changing how services start and uninstalling apps
+//! are in `cmd_removal`.
 
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -18,7 +19,9 @@ use crate::error::{AppError, AppResult};
 use crate::junk::{self, JunkReport};
 use crate::model::EntryKind;
 use crate::safety::{self, RuleInfo};
+use crate::services::{self, ServiceItem};
 use crate::startup::{self, StartupItem};
+use crate::tasks::{self, ScheduledTask};
 use crate::tools::{self, DuplicateCandidates, HitList, Insights, PathResolver};
 use crate::db;
 
@@ -57,6 +60,16 @@ pub async fn list_installed_apps(state: State<'_, AppState>) -> AppResult<Vec<In
 #[tauri::command]
 pub async fn list_startup_items() -> AppResult<Vec<StartupItem>> {
     blocking(|| Ok(startup::list())).await
+}
+
+#[tauri::command]
+pub async fn list_scheduled_tasks() -> AppResult<Vec<ScheduledTask>> {
+    blocking(tasks::list).await
+}
+
+#[tauri::command]
+pub async fn list_services() -> AppResult<Vec<ServiceItem>> {
+    blocking(services::list).await
 }
 
 #[tauri::command]

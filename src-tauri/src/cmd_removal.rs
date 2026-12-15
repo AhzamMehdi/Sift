@@ -4,6 +4,8 @@
 //! - junk cleaning of the categories the Junk Cleaner measures (`clean` derives the
 //!   locations itself from category ids);
 //! - turning a startup app on or off (`startup::set_enabled`, one `StartupApproved` value);
+//! - turning a scheduled task on or off (`tasks::set_enabled`, the task's Enabled flag);
+//! - making a service start automatically or manually (`services::set_automatic`);
 //! - starting an app's own uninstaller (`uninstall`, from an app id).
 
 use std::sync::Arc;
@@ -18,7 +20,9 @@ use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::removal::{self, LogEntry, RemovalMode, RemovalPlan, RemovalReport};
 use crate::safety;
+use crate::services::{self, ServiceItem};
 use crate::startup::{self, StartupItem};
+use crate::tasks::{self, ScheduledTask};
 use crate::uninstall::{self, UninstallStarted};
 use crate::apps;
 
@@ -165,6 +169,19 @@ pub fn cancel_junk_clean(state: State<'_, AppState>) {
 #[tauri::command]
 pub async fn set_startup_enabled(id: String, enabled: bool, acknowledge_review: bool) -> AppResult<StartupItem> {
     blocking(move || startup::set_enabled(&id, enabled, acknowledge_review)).await
+}
+
+/// Turn a scheduled task on or off, as Task Scheduler does. Returns the task as Windows now reports it.
+#[tauri::command]
+pub async fn set_task_enabled(id: String, enabled: bool, acknowledge_review: bool) -> AppResult<ScheduledTask> {
+    blocking(move || tasks::set_enabled(&id, enabled, acknowledge_review)).await
+}
+
+/// Make a service start automatically (with Windows) or manually. Returns the service as
+/// Windows now reports it.
+#[tauri::command]
+pub async fn set_service_automatic(id: String, automatic: bool, acknowledge_review: bool) -> AppResult<ServiceItem> {
+    blocking(move || services::set_automatic(&id, automatic, acknowledge_review)).await
 }
 
 /// Start an app's own uninstaller and watch for the app to disappear, or for a packaged app

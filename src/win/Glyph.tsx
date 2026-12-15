@@ -34,6 +34,8 @@ export const G = {
   broom: "",
   apps: "",
   startup: "",
+  calendar: "\uE787",
+  services: "\uE912",
   delete: "",
   drive: "",
   pc: "",

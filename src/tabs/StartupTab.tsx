@@ -1,15 +1,21 @@
-// Startup: apps that start with Windows, with the same enabled state Task Manager shows.
-// Enable/Disable changes that state as Task Manager does (src-tauri/src/startup.rs):
-// Protected apps are never disabled, Review apps only after a confirmation, and apps that
-// start for all users need administrator rights.
+// Startup: what runs on its own. Three views, picked with Show: startup apps (this file),
+// scheduled tasks (TasksView.tsx) and services (ServicesView.tsx).
+//
+// Startup apps have the same enabled state Task Manager shows. Enable/Disable changes that
+// state as Task Manager does (src-tauri/src/startup.rs): Protected apps are never disabled,
+// Review apps only after a confirmation, and apps that start for all users need
+// administrator rights.
 
 import { useEffect, useMemo, useState } from "react";
-import { copyText, loadStartup, notify, openContextMenu, restartAsAdmin, setStartupEnabled, useApp, setSelection } from "../lib/store";
+import { copyText, loadStartup, notify, openContextMenu, setStartupEnabled, useApp, setSelection } from "../lib/store";
 import type { StartupItem } from "../lib/types";
-import { Dialog, EmptyState, InfoBar, PropRow, Splitter, ToolButton, ToolSep, usePaneWidth } from "../win/Controls";
-import { G, Glyph, SafetyIndicator, SafetyNote, ShellIcon } from "../win/Glyph";
+import { EmptyState, InfoBar, PropRow, Splitter, ToolButton, ToolSep, usePaneWidth } from "../win/Controls";
+import { G, SafetyIndicator, SafetyNote, ShellIcon } from "../win/Glyph";
 import { ListView, type Column } from "../win/ListView";
+import { ServicesView } from "./ServicesView";
 import { DetailsFrame, TabStatus, TabToolbar, properties, reveal } from "./shared";
+import { AdminDialog, ConfirmDialog, SAFETY_RANK, ViewPicker, plural, sortRows } from "./startupShared";
+import { TasksView } from "./TasksView";
 
 type SortKey = "name" | "publisher" | "status" | "scope" | "source" | "safety";
 
@@ -25,6 +31,13 @@ function cantToggle(i: StartupItem): string | null {
 type Pending = { item: StartupItem; ask: "review" | "admin" };
 
 export function StartupTab() {
+  const view = useApp((s) => s.settings.startupView);
+  if (view === "tasks") return <TasksView />;
+  if (view === "services") return <ServicesView />;
+  return <StartupAppsView />;
+}
+
+function StartupAppsView() {
   const startup = useApp((s) => s.startup);
   const [selected, setSelected] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "name", desc: false });
@@ -54,7 +67,6 @@ export function StartupTab() {
   }, []);
 
   const rows = useMemo(() => {
-    const rank = { safe: 0, review: 1, protected: 2 };
     const val = (i: StartupItem): string | number =>
       sort.key === "publisher"
         ? (i.publisher ?? "").toLowerCase()
@@ -65,14 +77,9 @@ export function StartupTab() {
             : sort.key === "source"
               ? i.source
               : sort.key === "safety"
-                ? rank[i.safety.level]
+                ? SAFETY_RANK[i.safety.level]
                 : i.name.toLowerCase();
-    return [...(startup.data ?? [])].sort((x, y) => {
-      const a = val(x);
-      const b = val(y);
-      const c = typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b));
-      return sort.desc ? -c : c;
-    });
+    return sortRows(startup.data ?? [], val, sort.desc);
   }, [startup.data, sort]);
 
   const sel = rows.find((i) => i.id === selected) ?? null;
@@ -113,6 +120,8 @@ export function StartupTab() {
   return (
     <>
       <TabToolbar>
+        <ViewPicker />
+        <ToolSep />
         <span title={sel ? (cantToggle(sel) ?? (needsAdmin(sel) ? "Needs administrator rights: this app starts for all users." : "")) : ""} className="inline-flex">
           <ToolButton
             glyph={sel && needsAdmin(sel) ? G.admin : G.power}
@@ -181,89 +190,29 @@ export function StartupTab() {
           </DetailsFrame>
         </div>
       )}
-      {pending?.ask === "review" && <DisableDialog item={pending.item} onClose={() => setPending(null)} />}
-      {pending?.ask === "admin" && <AdminDialog item={pending.item} onClose={() => setPending(null)} />}
+      {pending?.ask === "review" && (
+        <ConfirmDialog
+          title="Disable startup app"
+          action="Disable"
+          check="I've checked this app and want to disable it"
+          safety={pending.item.safety}
+          onConfirm={() => setStartupEnabled(pending.item, false, true)}
+          onClose={() => setPending(null)}
+        >
+          Stop <b>{pending.item.name}</b> from starting with Windows? The app itself keeps working, and you can enable it again here or in Task Manager.
+        </ConfirmDialog>
+      )}
+      {pending?.ask === "admin" && (
+        <AdminDialog onClose={() => setPending(null)}>
+          <b>{pending.item.name}</b> starts for all users, so Windows only lets an administrator {pending.item.enabled ? "disable" : "enable"} it.
+        </AdminDialog>
+      )}
 
       <TabStatus>
-        <div>
-          {rows.length} startup apps, {enabled} enabled
+        <div className="min-w-0 flex-1">
+          {plural(rows.length, "startup app")}, {enabled} enabled
         </div>
-        <div className="min-w-0 flex-1">Scheduled tasks and services are not listed.</div>
       </TabStatus>
     </>
-  );
-}
-
-/** Disabling an app rated Review first: say why, and ask for a confirmation. */
-function DisableDialog({ item, onClose }: { item: StartupItem; onClose: () => void }) {
-  const [ack, setAck] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const run = async () => {
-    setBusy(true);
-    await setStartupEnabled(item, false, true);
-    onClose();
-  };
-  return (
-    <Dialog
-      title="Disable startup app"
-      onClose={busy ? () => undefined : onClose}
-      width={460}
-      buttons={
-        <>
-          <button type="button" className="btn" onClick={() => void run()} disabled={!ack || busy}>
-            Disable
-          </button>
-          <button type="button" className="btn default" onClick={onClose} disabled={busy}>
-            Cancel
-          </button>
-        </>
-      }
-    >
-      <p className="m-0">
-        Stop <b>{item.name}</b> from starting with Windows? The app itself keeps working, and you can enable it again here or in Task Manager.
-      </p>
-      <div className="mt-[11px]">
-        <SafetyNote level={item.safety.level} reason={item.safety.reason} />
-      </div>
-      <label className="mt-[11px] flex items-center gap-[7px]">
-        <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} disabled={busy} />
-        I've checked this app and want to disable it
-      </label>
-    </Dialog>
-  );
-}
-
-/** Apps that start for all users are registered under HKLM, which needs elevation. */
-function AdminDialog({ item, onClose }: { item: StartupItem; onClose: () => void }) {
-  return (
-    <Dialog
-      title="Administrator rights needed"
-      onClose={onClose}
-      width={460}
-      buttons={
-        <>
-          <button
-            type="button"
-            className="btn default"
-            onClick={() => {
-              onClose();
-              void restartAsAdmin();
-            }}
-          >
-            Restart as administrator
-          </button>
-          <button type="button" className="btn" onClick={onClose}>
-            Cancel
-          </button>
-        </>
-      }
-    >
-      <div className="flex gap-[11px]">
-        <Glyph g={G.admin} size={28} style={{ color: "var(--text-2)" }} />
-        <div>
-          <b>{item.name}</b> starts for all users, so Windows only lets an administrator {item.enabled ? "disable" : "enable"} it. Restart Sift as administrator, then try again.
-        </div>
-      </div>
-    </Dialog>
   );
 }

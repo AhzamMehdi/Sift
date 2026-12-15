@@ -3,9 +3,23 @@
 
 import { useSyncExternalStore } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, errorMessage } from "./api";
+import { api, errorCode, errorMessage } from "./api";
 import { setDecimalUnits } from "./format";
-import type { DriveInfo, InstalledApp, JunkReport, RemovalMode, ScanEvent, ScanProgress, ScanSummary, StartupItem, SystemInfo, UninstallEvent, VorpUser } from "./types";
+import type {
+  DriveInfo,
+  InstalledApp,
+  JunkReport,
+  RemovalMode,
+  ScanEvent,
+  ScanProgress,
+  ScanSummary,
+  ScheduledTask,
+  ServiceItem,
+  StartupItem,
+  SystemInfo,
+  UninstallEvent,
+  VorpUser,
+} from "./types";
 import type { MenuItem } from "../win/Menu";
 
 export type TabId = "drives" | "analyzer" | "junk" | "apps" | "startup" | "large" | "duplicates" | "empty" | "insights";
@@ -40,7 +54,11 @@ export interface Settings {
   analyzerSplit: number;
   detailsWidth: number;
   columns: Record<string, number[]>;
+  /** What the Startup tab shows. */
+  startupView: StartupView;
 }
+
+export type StartupView = "apps" | "tasks" | "services";
 
 const DEFAULTS: Settings = {
   theme: "dark",
@@ -57,6 +75,7 @@ const DEFAULTS: Settings = {
   analyzerSplit: 0.55,
   detailsWidth: 300,
   columns: {},
+  startupView: "apps",
 };
 
 function loadSettings(): Settings {
@@ -108,6 +127,8 @@ export interface AppState {
   revealRequest: { scanId: number; entryId: number; nonce: number } | null;
   apps: Loadable<InstalledApp[]>;
   startup: Loadable<StartupItem[]>;
+  tasks: Loadable<ScheduledTask[]>;
+  services: Loadable<ServiceItem[]>;
   junk: Loadable<JunkReport>;
   dialog: DialogId;
   notice: { kind: "error" | "info"; text: string } | null;
@@ -144,6 +165,8 @@ let state: AppState = {
   revealRequest: null,
   apps: { data: null, loading: false, error: null },
   startup: { data: null, loading: false, error: null },
+  tasks: { data: null, loading: false, error: null },
+  services: { data: null, loading: false, error: null },
   junk: { data: null, loading: false, error: null },
   dialog: null,
   notice: null,
@@ -281,7 +304,7 @@ export async function refreshScans() {
   }
 }
 
-async function loadInto<K extends "apps" | "startup" | "junk">(key: K, fn: () => Promise<NonNullable<AppState[K]["data"]>>) {
+async function loadInto<K extends "apps" | "startup" | "tasks" | "services" | "junk">(key: K, fn: () => Promise<NonNullable<AppState[K]["data"]>>) {
   setState({ [key]: { ...state[key], loading: true, error: null } } as Partial<AppState>);
   try {
     const data = await fn();
@@ -293,6 +316,8 @@ async function loadInto<K extends "apps" | "startup" | "junk">(key: K, fn: () =>
 
 export const loadApps = () => loadInto("apps", api.installedApps);
 export const loadStartup = () => loadInto("startup", api.startupItems);
+export const loadTasks = () => loadInto("tasks", api.scheduledTasks);
+export const loadServices = () => loadInto("services", api.services);
 
 /** Start an app's own uninstaller. Returns false (and shows why) if it didn't start. */
 export async function uninstallApp(app: InstalledApp, acknowledgeReview = false) {
@@ -343,6 +368,44 @@ export async function setStartupEnabled(item: StartupItem, enabled: boolean, ack
     return false;
   }
 }
+/** How a change to a task or service went. "needsAdmin": Windows wants administrator rights. */
+export type ChangeOutcome = "done" | "needsAdmin" | "failed";
+
+/** Turn a scheduled task on or off. */
+export async function setTaskEnabled(task: ScheduledTask, enabled: boolean, acknowledgeReview = false): Promise<ChangeOutcome> {
+  try {
+    const updated = await api.setTaskEnabled(task.id, enabled, acknowledgeReview);
+    const data = state.tasks.data?.map((t) => (t.id === updated.id ? updated : t)) ?? null;
+    setState({ tasks: { ...state.tasks, data } });
+    notify("info", enabled ? `${updated.name} will run on its schedule again.` : `${updated.name} won't run anymore. You can enable it again here or in Task Scheduler.`);
+    return "done";
+  } catch (e) {
+    if (errorCode(e) === "needs_admin") return "needsAdmin";
+    notify("error", errorMessage(e));
+    return "failed";
+  }
+}
+
+/** Make a service start automatically (with Windows) or manually (when something needs it). */
+export async function setServiceAutomatic(service: ServiceItem, automatic: boolean, acknowledgeReview = false): Promise<ChangeOutcome> {
+  try {
+    const updated = await api.setServiceAutomatic(service.id, automatic, acknowledgeReview);
+    const data = state.services.data?.map((s) => (s.id === updated.id ? updated : s)) ?? null;
+    setState({ services: { ...state.services, data } });
+    notify(
+      "info",
+      automatic
+        ? `${updated.name} will start with Windows.`
+        : `${updated.name} won't start with Windows anymore; it starts when something needs it. You can change it back here or in Services.`,
+    );
+    return "done";
+  } catch (e) {
+    if (errorCode(e) === "needs_admin") return "needsAdmin";
+    notify("error", errorMessage(e));
+    return "failed";
+  }
+}
+
 export function measureJunk() {
   if (state.junk.loading) return Promise.resolve();
   return loadInto("junk", api.measureJunk);

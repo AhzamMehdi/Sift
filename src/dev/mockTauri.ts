@@ -2,7 +2,7 @@
 // data, so the look can be worked on and shown on localhost. Loaded from main.tsx only
 // when import.meta.env.DEV and there is no Tauri runtime. Never part of a build.
 
-import type { Category, Entry, InstalledApp, JunkReport, StartupItem, TreeNode } from "../lib/types";
+import type { Category, Entry, InstalledApp, JunkReport, ScheduledTask, ServiceItem, StartupItem, TreeNode } from "../lib/types";
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
@@ -140,6 +140,29 @@ const start = (name: string, publisher: string, enabled: boolean, level: "safe" 
 });
 let startup = [start("Spotify", "Spotify AB", true), start("Discord", "Discord Inc.", true), start("Steam", "Valve", true), start("Microsoft Teams", "Microsoft", false), start("Windows Security", "Microsoft", true, "protected"), start("Realtek Audio Console", "Realtek", true, "review"), start("VORP", "VORP", true)];
 
+const protectedTask = { level: "protected" as const, reason: "One of Windows' own tasks. Windows uses it for maintenance, updates or security, so Sift doesn't change it." };
+const task = (id: string, publisher: string | null, triggers: string[], enabled: boolean, safety: ScheduledTask["safety"], last: string | null, next: string | null): ScheduledTask => ({
+  id, name: id.split("\\").pop() ?? id, folder: id.slice(0, id.lastIndexOf("\\")) || "\\", description: null, publisher, enabled, running: false, triggers,
+  command: `"C:\\Program Files\\${publisher ?? "Windows"}\\task.exe" /run`, actionNote: null, targetPath: null, targetExists: false,
+  runAs: "Users", highestPrivileges: false, hidden: false, lastRun: last, nextRun: next, lastResult: 0, windows: id.startsWith("\\Microsoft\\Windows\\"), safety,
+});
+let tasks = [
+  task("\\GoogleUpdateTaskMachineUA", "Google LLC", ["Daily", "At sign-in"], true, review("Keeps an app up to date. Disabling it stops the app's automatic updates, including security fixes."), "2026-12-15T08:12:00", "2026-12-15T20:12:00"),
+  task("\\OneDrive Reporting Task", "Microsoft Corporation", ["Daily"], true, safe("Disabling a scheduled task is reversible."), "2026-12-14T21:00:00", "2026-12-15T21:00:00"),
+  task("\\Spotify\\Spotify Helper", "Spotify AB", ["At sign-in"], false, safe("Disabling a scheduled task is reversible."), null, null),
+  task("\\Microsoft\\Windows\\Defrag\\ScheduledDefrag", "Microsoft Corporation", ["Weekly"], true, protectedTask, "2026-12-10T03:00:00", "2026-12-17T03:00:00"),
+];
+const service = (id: string, name: string, publisher: string, start: ServiceItem["start"], running: boolean, safety: ServiceItem["safety"], windows = false): ServiceItem => ({
+  id, name, description: null, publisher, start, triggered: false, running, processId: running ? 4242 : null, command: `"C:\\Program Files\\${publisher}\\${id}.exe"`,
+  targetPath: null, targetExists: false, account: "LocalSystem", sharedProcess: false, windows, safety,
+});
+let services = [
+  service("edgeupdate", "Microsoft Edge Update Service (edgeupdate)", "Microsoft Corporation", "delayed", false, review("Keeps an app up to date. Starting it manually can delay the app's updates, including security fixes.")),
+  service("SteamClient", "Steam Client Service", "Valve", "manual", false, review("Most apps start their service when they need it, but some expect it to be running already.")),
+  service("NVDisplay.ContainerLocalSystem", "NVIDIA Display Container LS", "NVIDIA Corporation", "automatic", true, review("A hardware service.")),
+  service("Dnscache", "DNS Client", "Microsoft Corporation", "automatic", true, { level: "protected", reason: "One of Windows' own services." }, true),
+];
+
 const handlers: Record<string, (a: any) => unknown> = {
   vorp_session: () => ({ userId: "u1", username: "file_goblin", email: "goblin@example.com" }),
   vorp_report_usage: () => null,
@@ -172,6 +195,16 @@ const handlers: Record<string, (a: any) => unknown> = {
   clean_junk: () => ({ result: { files: 0, bytes: 0, skipped: 0 }, report: junk }),
   list_installed_apps: () => apps,
   list_startup_items: () => startup,
+  list_scheduled_tasks: () => tasks,
+  list_services: () => services,
+  set_task_enabled: (a) => {
+    tasks = tasks.map((t) => (t.id === a.id ? { ...t, enabled: a.enabled } : t));
+    return tasks.find((t) => t.id === a.id);
+  },
+  set_service_automatic: (a) => {
+    services = services.map((s) => (s.id === a.id ? { ...s, start: a.automatic ? "automatic" : "manual" } : s));
+    return services.find((s) => s.id === a.id);
+  },
   set_startup_enabled: (a) => {
     startup = startup.map((s) => (s.id === a.id ? { ...s, enabled: a.enabled } : s));
     return startup.find((s) => s.id === a.id);
