@@ -78,6 +78,7 @@ pub fn set_window_theme(window: WebviewWindow, theme: String) -> AppResult<()> {
 /// Called by the UI after its first paint, so the window never flashes unstyled.
 #[tauri::command]
 pub fn app_ready(window: WebviewWindow) -> AppResult<()> {
+    crate::tray::ui_ready(window.app_handle());
     window.show().map_err(|e| AppError::Internal(e.to_string()))?;
     let _ = window.set_focus();
     Ok(())

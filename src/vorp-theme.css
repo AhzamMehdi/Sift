@@ -351,3 +351,111 @@ fieldset.group > legend {
   font-size: 14px;
   font-weight: 600;
 }
+
+/* ---------- Tray quick panel (src/tray/TrayPanel.tsx) ---------- */
+.tray-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 360px;
+  padding: 12px;
+  background: var(--chrome);
+  outline: none;
+}
+.tray-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 2px 0 4px;
+}
+.tray-head .brand {
+  font-size: 15px;
+}
+.tray-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--pane);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.tray-label {
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.tray-strong {
+  font-weight: 600;
+}
+.tray-sub {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.tray-drive {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tray-bar {
+  height: 6px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--hot-pressed);
+}
+.tray-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+.tray-tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.tray-tile {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 1px;
+  padding: 10px 12px;
+  text-align: left;
+  color: var(--text);
+  background: var(--pane);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.tray-tile:hover {
+  background: var(--row-hover);
+  border-color: var(--line-strong);
+}
+.tray-tile:active {
+  background: var(--control-pressed);
+}
+.tray-tile .tray-tile-icon {
+  grid-row: span 2;
+  color: var(--accent);
+}
+.tray-tile .tray-sub {
+  font-size: 11px;
+}
+.tray-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tray-panel .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tray-panel .btn:focus-visible,
+.tray-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

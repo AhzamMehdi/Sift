@@ -21,6 +21,7 @@ mod shell;
 mod startup;
 mod tasks;
 mod tools;
+mod tray;
 mod uninstall;
 #[cfg(feature = "vorp")]
 mod update;
@@ -66,7 +67,10 @@ pub fn run() {
                 let _ = app.emit(launch::SCAN_EVENT, path);
             }
         }))
-        .plugin(tauri_plugin_dialog::init());
+        .plugin(tauri_plugin_dialog::init())
+        // Before the setup hook: the main window exists, and sends events, by then.
+        .manage(tray::TrayState::default())
+        .on_window_event(tray::on_window_event);
     #[cfg(feature = "vorp")]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build()).manage(update::UpdateState::default());
     builder
@@ -85,6 +89,7 @@ pub fn run() {
                 tracing::info!(%path, "started to scan a folder from File Explorer");
             }
             app.manage(launch::LaunchScan(Mutex::new(launch_scan)));
+            tray::setup(app.handle())?;
             cmd_system::show_window_fallback(app.handle());
             Ok(())
         })
@@ -158,6 +163,12 @@ pub fn run() {
             cmd_removal::set_task_enabled,
             cmd_removal::set_service_automatic,
             cmd_removal::uninstall_app,
+            tray::set_tray_settings,
+            tray::hide_to_tray,
+            tray::tray_action,
+            tray::tray_panel_ready,
+            tray::tray_panel_hide,
+            tray::tray_panel_size,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Sift");

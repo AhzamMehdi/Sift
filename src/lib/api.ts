@@ -7,6 +7,8 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
   AppError,
+  CloseAction,
+  TrayAction,
   Category,
   CleanProgress,
   CleanReport,
@@ -99,6 +101,13 @@ export const api = {
   setWindowTheme: (theme: "system" | "light" | "dark") => invoke<void>("set_window_theme", { theme }),
   appReady: () => invoke<void>("app_ready"),
   quit: () => invoke<void>("quit_app"),
+  // Notification area (src-tauri/src/tray.rs).
+  setTraySettings: (closeAction: CloseAction, decimalUnits: boolean) => invoke<void>("set_tray_settings", { closeAction, decimalUnits }),
+  hideToTray: () => invoke<void>("hide_to_tray"),
+  trayAction: (action: TrayAction) => invoke<void>("tray_action", { action }),
+  trayPanelReady: () => invoke<void>("tray_panel_ready"),
+  trayPanelHide: () => invoke<void>("tray_panel_hide"),
+  trayPanelSize: (height: number) => invoke<void>("tray_panel_size", { height }),
   restartAsAdmin: () => invoke<boolean>("restart_as_admin"),
   clearScanHistory: () => invoke<number>("clear_scan_history"),
   systemDetails: () => invoke<SystemDetails>("get_system_details"),

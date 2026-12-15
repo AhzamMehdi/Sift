@@ -36,6 +36,7 @@ import { DuplicatesTab, EmptyFoldersTab, InsightsTab, LargeFilesTab } from "./ta
 import { SlotContext, properties, reveal } from "./tabs/shared";
 import { StartupTab } from "./tabs/StartupTab";
 import { pickFolderAndScan, scanTargets } from "./tabs/scanMenu";
+import { listenToTray } from "./tray/bridge";
 import { InfoBar, ProgressBar } from "./win/Controls";
 import { Face } from "./win/Face";
 import { G, Glyph } from "./win/Glyph";
@@ -273,6 +274,7 @@ function useStatusBar() {
 export default function App() {
   useEffect(() => {
     void initApp();
+    listenToTray();
     // Show the window after the first paint so it never flashes unstyled.
     requestAnimationFrame(() => requestAnimationFrame(() => api.appReady().catch((e) => notify("error", errorMessage(e)))));
   }, []);

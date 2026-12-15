@@ -6,6 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import { api, errorCode, errorMessage } from "./api";
 import { setDecimalUnits } from "./format";
 import type {
+  CloseAction,
   DriveInfo,
   InstalledApp,
   JunkReport,
@@ -56,6 +57,8 @@ export interface Settings {
   columns: Record<string, number[]>;
   /** What the Startup tab shows. */
   startupView: StartupView;
+  /** What the window's close button does. */
+  closeAction: CloseAction;
 }
 
 export type StartupView = "apps" | "tasks" | "services";
@@ -76,6 +79,7 @@ const DEFAULTS: Settings = {
   detailsWidth: 300,
   columns: {},
   startupView: "apps",
+  closeAction: "ask",
 };
 
 function loadSettings(): Settings {
@@ -88,7 +92,7 @@ function loadSettings(): Settings {
   return { ...DEFAULTS };
 }
 
-export type DialogId = "options" | "about" | "shortcuts" | "clearHistory" | "signIn" | "remove" | "removalLog" | null;
+export type DialogId = "options" | "about" | "shortcuts" | "clearHistory" | "signIn" | "remove" | "removalLog" | "closeToTray" | null;
 
 /** The current tab's selected item. `entryId` is set for items from a saved scan. */
 export interface Selection {
@@ -241,6 +245,21 @@ export function updateSettings(patch: Partial<Settings>) {
   if (patch.theme !== undefined) applyTheme();
   if (patch.useWindowsAccent !== undefined) void applyAccent();
   if (patch.decimalUnits !== undefined) setState({ dataVersion: state.dataVersion + 1 });
+  if (patch.closeAction !== undefined || patch.decimalUnits !== undefined) syncTray();
+}
+
+/** The tray (src-tauri/src/tray.rs) follows what closing does and the size units. */
+function syncTray() {
+  api.setTraySettings(state.settings.closeAction, state.settings.decimalUnits).catch(() => undefined);
+}
+
+/** Re-read settings another Sift window saved: the tray panel follows the main window's. */
+export function reloadSettings() {
+  const settings = loadSettings();
+  setDecimalUnits(settings.decimalUnits);
+  setState({ settings, dataVersion: state.dataVersion + 1 });
+  applyTheme();
+  void applyAccent();
 }
 
 export function setTab(tab: TabId) {
@@ -466,6 +485,7 @@ export async function signOut() {
 
 export async function initApp() {
   applyTheme();
+  syncTray();
   await applyAccent();
   try {
     const [system, active] = await Promise.all([api.systemInfo(), api.activeScan()]);

@@ -57,6 +57,19 @@ A traditional Windows desktop layout, following Microsoft's Win32 guidelines (Se
   a folder, and drives (on Windows 11, under "Show more options"). The installer adds it
   and the uninstaller removes it (`src-tauri/windows/hooks.nsh`). It starts Sift with
   `--scan <folder>`; if Sift is already open, that window scans the folder instead.
+- **Notification area (tray) icon** (`src-tauri/src/tray.rs`):
+  - **Left-click** opens a quick panel next to the icon: free space on each local drive
+    with a Scan button, a running scan with Stop, and shortcuts to Clean junk, Disk
+    Analyzer, Installed apps, Startup, Large files and Duplicates.
+  - **Right-click** opens a menu: Open Sift, free space per drive, Scan (a drive, a folder
+    or all local drives), Stop scan, Clean junk files, Startup apps, Uninstall apps, Go to
+    any tab, Restart as administrator, Keep running here when closed, and Exit Sift.
+  - **Double-click** opens Sift. While a scan runs, the icon's tooltip shows its progress.
+  - Closing the window can keep Sift running there. The first close asks, and Tools >
+    Options > Closing the window changes it later; File > Exit always quits.
+  - Scans started from the tray run with the window hidden. Everything else opens the
+    window at the right place, so nothing is removed or changed without its usual
+    confirmation.
 
 ### Tabs
 
@@ -320,6 +333,7 @@ src-tauri/src/
   vorp.rs        VORP account sign-in, DPAPI-sealed session, usage summary (`vorp` feature)
   removal.rs     safe removal: re-checks, Recycle Bin or permanent, in-place scan update, log
   launch.rs      command line: --scan from File Explorer, --after for the admin restart
+  tray.rs        notification-area icon, its menu and quick panel, close to the tray
   shell.rs       shell icons/type names (COM worker thread), Explorer, Properties, elevation
   winreg.rs      minimal registry wrapper; its one write is set_binary (StartupApproved)
   update.rs      signed-in-only update check and install (`vorp` feature)
@@ -328,6 +342,7 @@ src/
   win/           Win32-style controls: menus, list view, treemap, dialogs, splitters
   tabs/          one file per tab, plus shared panes and menus
   lib/           typed API, store, settings, formatting, icon cache
+  tray/          the tray's quick panel (a second window) and the main window's side
 ```
 
 ## Known limitations

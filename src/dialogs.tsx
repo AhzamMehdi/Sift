@@ -23,7 +23,50 @@ export function DialogHost() {
   if (dialog === "signIn") return <SignInDialog />;
   if (dialog === "remove") return <RemoveDialog />;
   if (dialog === "removalLog") return <RemovalLogDialog />;
+  if (dialog === "closeToTray") return <CloseDialog />;
   return null;
+}
+
+/** The close button, until the user says what it should do (src-tauri/src/tray.rs). */
+function CloseDialog() {
+  const [remember, setRemember] = useState(true);
+  const choose = (action: "tray" | "exit") => {
+    if (remember) updateSettings({ closeAction: action });
+    close();
+    void (action === "tray" ? api.hideToTray() : api.quit()).catch((e) => notify("error", errorMessage(e)));
+  };
+  return (
+    <Dialog
+      title="Close Sift"
+      onClose={close}
+      width={440}
+      buttons={
+        <>
+          <button type="button" className="btn default" onClick={() => choose("tray")}>
+            Keep running in the tray
+          </button>
+          <button type="button" className="btn" onClick={() => choose("exit")}>
+            Exit Sift
+          </button>
+          <button type="button" className="btn" onClick={close}>
+            Cancel
+          </button>
+        </>
+      }
+    >
+      <p>
+        Sift can keep running in the notification area, next to the clock. A scan keeps going, and clicking Sift's icon there shows free space and
+        opens any tool. Right-click the icon for more, including Exit.
+      </p>
+      <p className="mt-[7px]" style={{ color: "var(--text-2)" }}>
+        Windows may hide new icons: click the ^ arrow next to the clock to find Sift, then drag it onto the taskbar to keep it in view.
+      </p>
+      <label className="mt-[11px] flex items-center gap-[7px]">
+        <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+        Don't ask again (change it in Tools &gt; Options)
+      </label>
+    </Dialog>
+  );
 }
 
 function useSystemDetails() {
@@ -99,6 +142,20 @@ function OptionsDialog() {
                   <option value="last">the tab I used last</option>
                 </select>
               </label>
+            </fieldset>
+            <fieldset className="group">
+              <legend>Closing the window</legend>
+              <label className="flex items-center gap-[7px]">
+                When I close the window,
+                <select className="combo" value={draft.closeAction} onChange={(e) => set({ closeAction: e.target.value as Settings["closeAction"] })}>
+                  <option value="tray">keep Sift running in the notification area</option>
+                  <option value="exit">exit Sift</option>
+                  <option value="ask">ask me what to do</option>
+                </select>
+              </label>
+              <div className="mt-[7px]" style={{ color: "var(--text-2)" }}>
+                File &gt; Exit, and Exit in the tray icon's menu, always close Sift.
+              </div>
             </fieldset>
             <fieldset className="group">
               <legend>Scanning</legend>

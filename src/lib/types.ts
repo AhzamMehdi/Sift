@@ -474,3 +474,15 @@ export interface RemovalLogEntry {
   outcome: Outcome;
   message: string | null;
 }
+
+/** What the window's close button does (src-tauri/src/tray.rs). */
+export type CloseAction = "ask" | "tray" | "exit";
+
+/** Something the tray menu or the tray's quick panel asks the main window to do. */
+export type TrayAction =
+  | { kind: "open" }
+  | { kind: "tab"; tab: string }
+  | { kind: "scan"; root: string }
+  | { kind: "scanAll" }
+  | { kind: "scanFolder" }
+  | { kind: "stopScan" };
