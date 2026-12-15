@@ -6,7 +6,7 @@ import { api, errorCode, errorMessage } from "./lib/api";
 import { SAFETY_LABELS } from "./lib/categories";
 import { formatBytes, formatCount, formatDate } from "./lib/format";
 import type { ChangeArea, ChangeSetInfo } from "./lib/types";
-import { TABS, afterRemoval, afterUndo, notify, refreshScans, restartAsAdmin, setState, updateSettings, useApp, type Settings } from "./lib/store";
+import { TABS, afterRemoval, afterUndo, notify, refreshScans, setState, updateSettings, useApp, type Settings } from "./lib/store";
 import type { ItemResult, Outcome, PlannedItem, RemovalLogEntry, RemovalMode, RemovalPlan, RemovalReport, RuleInfo, SystemDetails } from "./lib/types";
 import { Dialog, ProgressBar, PropRow } from "./win/Controls";
 import { G, Glyph, SafetyIndicator } from "./win/Glyph";
@@ -93,9 +93,6 @@ function ChangeHistoryDialog() {
       {needsAdmin && (
         <div className="mb-[7px] flex items-center gap-[7px]">
           <span className="min-w-0 flex-1">{needsAdmin}</span>
-          <button type="button" className="btn small" onClick={() => void restartAsAdmin()}>
-            Restart as administrator
-          </button>
         </div>
       )}
       {error && (
@@ -188,15 +185,9 @@ function RestorePointDialog() {
       buttons={
         step === "ready" ? (
           <>
-            {elevated ? (
-              <button type="button" className="btn default" onClick={() => void create()}>
-                Create restore point
-              </button>
-            ) : (
-              <button type="button" className="btn default" onClick={() => void restartAsAdmin()}>
-                Restart as administrator
-              </button>
-            )}
+            <button type="button" className="btn default" disabled={!elevated} onClick={() => void create()}>
+              Create restore point
+            </button>
             <button type="button" className="btn" onClick={close}>
               Cancel
             </button>
@@ -511,11 +502,6 @@ function SafetyPage({ draft, set }: { draft: Settings; set: (p: Partial<Settings
               ? "Sift is running as administrator and can read protected folders."
               : "Sift is running as a standard user. Some protected folders cannot be read."}
           </span>
-          {details && !details.elevated && (
-            <button type="button" className="btn" onClick={() => void restartAsAdmin()}>
-              Restart as administrator
-            </button>
-          )}
         </div>
       </fieldset>
     </>

@@ -428,7 +428,7 @@ fn write_approval(a: &Approval, enabled: bool) -> AppResult<Change> {
             after: winreg::read_raw(hive, &path, View::Native, &a.value),
         }),
         Err(5) => Err(AppError::InvalidInput(
-            "Apps that start for all users can only be changed with administrator rights. Choose File > Restart as administrator, then try again.".into(),
+            "Windows only lets an administrator change apps that start for all users.".into(),
         )),
         Err(code) => Err(AppError::Internal(format!("Windows did not accept the change (error {code})."))),
     }

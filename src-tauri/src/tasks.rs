@@ -434,7 +434,7 @@ mod com {
             AppError::InvalidInput(format!("Windows doesn't let Sift {what}, even as administrator."))
         } else {
             AppError::NeedsAdmin(format!(
-                "Windows only lets an administrator {what}: it runs for another account or with administrator rights. Choose File > Restart as administrator, then try again."
+                "Windows only lets an administrator {what}: it runs for another account or with administrator rights. Sift isn't running as administrator."
             ))
         }
     }
@@ -516,7 +516,7 @@ mod com {
                     AppError::InvalidInput("Windows doesn't let Sift change this task, even as administrator.".into())
                 } else {
                     AppError::NeedsAdmin(format!(
-                        "{} runs for another account or with administrator rights, so Windows only lets an administrator change it. Choose File > Restart as administrator, then try again.",
+                        "{} runs for another account or with administrator rights, so Windows only lets an administrator change it. Sift isn't running as administrator.",
                         task.name
                     ))
                 }

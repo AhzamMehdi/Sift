@@ -117,7 +117,6 @@ export const api = {
   trayPanelReady: () => invoke<void>("tray_panel_ready"),
   trayPanelHide: () => invoke<void>("tray_panel_hide"),
   trayPanelSize: (height: number) => invoke<void>("tray_panel_size", { height }),
-  restartAsAdmin: () => invoke<boolean>("restart_as_admin"),
   clearScanHistory: () => invoke<number>("clear_scan_history"),
   systemDetails: () => invoke<SystemDetails>("get_system_details"),
   accentPalette: () => invoke<string[] | null>("get_accent_palette"),

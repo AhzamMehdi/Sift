@@ -2,7 +2,7 @@
 // the Show picker, the Review-first confirmation, the administrator prompt and sorting.
 
 import { useState, type ReactNode } from "react";
-import { restartAsAdmin, updateSettings, useApp, type StartupView } from "../lib/store";
+import { updateSettings, useApp, type StartupView } from "../lib/store";
 import type { AppSafety } from "../lib/types";
 import { Dialog } from "../win/Controls";
 import { G, Glyph, SafetyNote } from "../win/Glyph";
@@ -93,7 +93,8 @@ export function ConfirmDialog({
   );
 }
 
-/** Windows wants administrator rights for this change: offer to restart Sift elevated. */
+/** Windows wants administrator rights for this change. Release builds always run as
+ *  administrator, so only a development build gets here. */
 export function AdminDialog({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   return (
     <Dialog
@@ -101,26 +102,14 @@ export function AdminDialog({ onClose, children }: { onClose: () => void; childr
       onClose={onClose}
       width={460}
       buttons={
-        <>
-          <button
-            type="button"
-            className="btn default"
-            onClick={() => {
-              onClose();
-              void restartAsAdmin();
-            }}
-          >
-            Restart as administrator
-          </button>
-          <button type="button" className="btn" onClick={onClose}>
-            Cancel
-          </button>
-        </>
+        <button type="button" className="btn default" onClick={onClose}>
+          Close
+        </button>
       }
     >
       <div className="flex gap-[11px]">
         <Glyph g={G.admin} size={28} style={{ color: "var(--text-2)" }} />
-        <div>{children} Restart Sift as administrator, then try again.</div>
+        <div>{children} Sift isn't running as administrator.</div>
       </div>
     </Dialog>
   );

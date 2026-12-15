@@ -496,8 +496,7 @@ async function undoFromNotice(id: number) {
       });
     }
   } catch (e) {
-    if (errorCode(e) === "needs_admin") notify("error", errorMessage(e), { label: "Restart as administrator", run: () => void restartAsAdmin() });
-    else notify("error", errorMessage(e));
+    notify("error", errorMessage(e));
   }
 }
 
@@ -727,11 +726,3 @@ export async function copyText(text: string) {
   }
 }
 
-export async function restartAsAdmin() {
-  try {
-    const restarted = await api.restartAsAdmin();
-    if (!restarted) notify("info", "Sift is still running without administrator rights because the request was declined.");
-  } catch (e) {
-    notify("error", errorMessage(e));
-  }
-}

@@ -248,9 +248,6 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     }
     menu.append(&go)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    if !shared.elevated {
-        menu.append(&item("admin", "Restart as a&dministrator", !scanning)?)?;
-    }
     menu.append(&CheckMenuItem::with_id(app, "closeToTray", "&Keep running here when closed", true, close_to_tray, None::<&str>)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&item("quit", "E&xit Sift", true)?)?;
@@ -264,7 +261,6 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
         "stop" => dispatch(app, TrayAction::StopScan),
         "scanFolder" => dispatch(app, TrayAction::ScanFolder),
         "scanAll" => dispatch(app, TrayAction::ScanAll),
-        "admin" => restart_elevated(app),
         "closeToTray" => toggle_close_to_tray(app),
         "quit" => {
             tracing::info!("exit from the tray");
@@ -291,20 +287,6 @@ fn dispatch(app: &AppHandle, action: TrayAction) {
             tracing::warn!(error = %e, "could not send a tray action to the window");
         }
     }
-}
-
-fn restart_elevated(app: &AppHandle) {
-    if app.state::<AppState>().scan_running() {
-        // The menu item is disabled during a scan; it may have started since.
-        dispatch(app, TrayAction::Open);
-        return;
-    }
-    let app = app.clone();
-    std::thread::spawn(move || match crate::shell::restart_elevated() {
-        Ok(true) => app.exit(0),
-        Ok(false) => tracing::info!("restart as administrator declined"),
-        Err(e) => tracing::warn!(error = %e, "restart as administrator failed"),
-    });
 }
 
 /// The menu's "Keep running here when closed". The window saves it with its other settings.

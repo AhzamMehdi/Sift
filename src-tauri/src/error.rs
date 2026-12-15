@@ -22,8 +22,8 @@ pub enum AppError {
     #[error("Internal error: {0}")]
     Internal(String),
 
-    /// Windows refused because Sift isn't running as administrator. The UI offers
-    /// File > Restart as administrator; the message is safe to show as is.
+    /// Windows refused because Sift isn't running as administrator (only development
+    /// builds run without it); the message is safe to show as is.
     #[error("{0}")]
     NeedsAdmin(String),
 

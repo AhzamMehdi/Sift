@@ -334,7 +334,7 @@ mod platform {
     fn registry_error(at: &RegLocation, code: u32) -> AppError {
         match code {
             5 if !crate::platform::is_elevated() => AppError::NeedsAdmin(format!(
-                "Windows only lets an administrator change {}. Choose File > Restart as administrator, then try again.",
+                "Windows only lets an administrator change {}. Sift isn't running as administrator.",
                 at.path()
             )),
             5 => AppError::InvalidInput(format!("Windows doesn't let Sift change {}, even as administrator.", at.path())),

@@ -58,7 +58,6 @@ fn init_logging(log_dir: Option<std::path::PathBuf>) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let args = launch::args();
-    launch::wait_for_previous(args.get(1..).unwrap_or_default());
     let launch_scan = launch::scan_request(args.get(1..).unwrap_or_default());
     let builder = tauri::Builder::default()
         // First: a second launch hands its arguments to the open window and exits here,
@@ -138,7 +137,6 @@ pub fn run() {
             cmd_system::set_window_theme,
             cmd_system::app_ready,
             cmd_system::quit_app,
-            cmd_system::restart_as_admin,
             cmd_system::clear_scan_history,
             cmd_system::get_system_details,
             cmd_system::get_accent_palette,

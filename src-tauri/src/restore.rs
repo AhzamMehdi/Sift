@@ -26,7 +26,7 @@ pub fn create(description: &str) -> AppResult<RestorePoint> {
 
     if !crate::platform::is_elevated() {
         return Err(AppError::NeedsAdmin(
-            "Windows only lets an administrator make restore points. Choose File > Restart as administrator, then try again.".into(),
+            "Windows only lets an administrator make restore points. Sift isn't running as administrator.".into(),
         ));
     }
     // System Restore shows up to 64 characters. (The structures are packed, so fields are

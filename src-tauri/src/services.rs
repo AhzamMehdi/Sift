@@ -437,7 +437,7 @@ mod scm {
         if crate::platform::is_elevated() {
             AppError::InvalidInput(format!("Windows doesn't let Sift {what}, even as administrator."))
         } else {
-            AppError::NeedsAdmin(format!("Windows only lets an administrator {what}. Choose File > Restart as administrator, then try again."))
+            AppError::NeedsAdmin(format!("Windows only lets an administrator {what}. Sift isn't running as administrator."))
         }
     }
 
@@ -599,7 +599,7 @@ mod scm {
             Ok(h) => h,
             Err(ERROR_ACCESS_DENIED) if !crate::platform::is_elevated() => {
                 return Err(AppError::NeedsAdmin(
-                    "Windows only lets an administrator change how services start. Choose File > Restart as administrator, then try again.".into(),
+                    "Windows only lets an administrator change how services start. Sift isn't running as administrator.".into(),
                 ));
             }
             Err(ERROR_ACCESS_DENIED) => {

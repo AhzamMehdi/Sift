@@ -15,6 +15,11 @@ scheduled task on or off and making a service start automatically or manually (S
 and uninstalling an app (Installed Apps: the app's own uninstaller, or Windows' package
 manager for Microsoft Store apps).
 
+**Sift runs as administrator.** Windows asks for permission each time Sift starts
+(`src-tauri/windows/app.manifest`), so every scan reads protected folders, and tasks,
+services, apps that start for all users and leftovers in Program Files or HKLM can be
+changed without a restart. Declining the prompt leaves Sift closed.
+
 ## VORP account (off for now)
 
 Sift is part of the VORP family. **Release builds don't include VORP yet:** they have no
@@ -63,7 +68,7 @@ A traditional Windows desktop layout, following Microsoft's Win32 guidelines (Se
     Analyzer, Installed apps, Startup, Large files and Duplicates.
   - **Right-click** opens a menu: Open Sift, free space per drive, Scan (a drive, a folder
     or all local drives), Stop scan, Clean junk files, Startup apps, Uninstall apps, Go to
-    any tab, Restart as administrator, Keep running here when closed, and Exit Sift.
+    any tab, Keep running here when closed, and Exit Sift.
   - **Double-click** opens Sift. While a scan runs, the icon's tooltip shows its progress.
   - Closing the window can keep Sift running there. The first close asks, and Tools >
     Options > Closing the window changes it later; File > Exit always quits.
@@ -140,7 +145,7 @@ writes (`02` enabled; `03` plus the time when disabled). The Run key, shortcut a
 are never touched, so every change can be undone here or in Task Manager. Protected apps
 (Windows components, security software) are never disabled; Review first apps (hardware
 utilities, apps whose program is missing) need a confirmation. Apps that start for all
-users are registered under HKLM, so changing them needs File > Restart as administrator.
+users are registered under HKLM, which only an administrator can change.
 RunOnce entries have no enabled state and can't be changed. `winreg::set_binary` is the
 only registry write in Sift.
 
@@ -156,8 +161,7 @@ its triggers and its program are untouched. (Deleting a task an uninstalled app 
 is part of Leftovers, below.) Protected tasks (Windows' own, security
 software) are never disabled; Review first tasks (updaters, hardware makers' tasks, tasks
 whose program is missing) need a confirmation. Tasks that run as another account or with
-administrator rights can only be changed by an administrator: when Windows refuses, Sift
-offers File > Restart as administrator.
+administrator rights can only be changed by an administrator.
 
 ### Services
 
@@ -266,9 +270,8 @@ settings and whole registry key; Undo creates the service again, stopped) and sc
 (Task Scheduler's XML; Undo registers the task again). Services and tasks are removed before
 folders, so nothing still points at a folder being removed. A publisher folder or key
 left empty is removed too. Before removing, every item is checked again: it must still be
-there, still match the rules, and the app must not have been installed again. Items in
-Program Files, ProgramData or HKLM need administrator rights; with them, Sift can create a
-restore point first.
+there, still match the rules, and the app must not have been installed again. Sift can
+create a restore point first.
 
 An app whose uninstaller is missing (its uninstall command points to a file that is gone)
 shows **Remove what's left…** in place of Uninstall. That runs the same search, and also
@@ -350,6 +353,11 @@ pnpm tauri dev          # run the app
 pnpm tauri build        # build the NSIS installer
 cd src-tauri && cargo test
 ```
+
+Release builds ask for administrator rights when they start (`src-tauri/build.rs` adds
+`src-tauri/windows/app.manifest` only to release builds). `pnpm tauri dev` builds don't,
+because Windows won't let the dev command start an app that requires them; run from a
+normal terminal, a dev build says when Windows refuses something for lack of them.
 
 > On machines low on memory, build with `CARGO_BUILD_JOBS=1` or `2`. Errors such as
 > `memory allocation ... failed` or `invalid metadata files` mean the build ran out of memory.
@@ -443,9 +451,9 @@ src-tauri/src/
   safety.rs      rule-based safety guidance
   vorp.rs        VORP account sign-in, DPAPI-sealed session, usage summary (`vorp` feature)
   removal.rs     safe removal: re-checks, Recycle Bin or permanent, in-place scan update, log
-  launch.rs      command line: --scan from File Explorer, --after for the admin restart
+  launch.rs      command line: --scan from File Explorer
   tray.rs        notification-area icon, its menu and quick panel, close to the tray
-  shell.rs       shell icons/type names (COM worker thread), Explorer, Properties, elevation
+  shell.rs       shell icons/type names (COM worker thread), Explorer, Properties
   winreg.rs      registry: reads, exact value writes and deletes, whole-key save/restore
   update.rs      signed-in-only update check and install (`vorp` feature)
   cmd_*.rs, commands.rs   typed Tauri commands (no shell access for the UI)
@@ -460,13 +468,16 @@ src/
 
 - Hard-linked files (common in `C:\Windows\WinSxS`) are counted once per link in scans.
   The Duplicates tab detects hard links when it compares contents.
-- Without administrator rights, protected folders are counted as unreadable;
-  File > Restart as administrator relaunches Sift elevated.
+- A few system folders deny even administrators (System Volume Information, for example);
+  scans count them as unreadable.
+- The installer can't close Sift, because Sift runs as administrator and the installer
+  doesn't. If Sift is open, the installer says so: exit Sift (File > Exit, or Exit Sift in
+  the tray menu), then run the installer again.
 - Microsoft Store apps are listed for the Windows account Sift runs as; packages installed
   just for other accounts aren't shown.
 - "Scan with Sift" is in the classic menu, so Windows 11 shows it under "Show more
-  options". While Sift runs as administrator, the menu opens a second, normal Sift
-  window: Windows does not let a normal launch hand over to an elevated one.
+  options". Like any start of Sift, it asks for administrator permission; if Sift is
+  already open, the open window scans the folder.
 - Scans made before schema v3 show folder tiles as grey "other" until the drive is rescanned.
 - Directory enumeration is used rather than raw MFT reading, so very large NTFS volumes
   scan slower than MFT-based tools.

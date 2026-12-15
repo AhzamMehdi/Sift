@@ -6,7 +6,7 @@ import { api, errorMessage } from "../lib/api";
 import { breakdown, BYTES_ORDER, CATEGORY_LABELS, CATEGORY_VARS, SAFETY_LABELS, SAFETY_VARS } from "../lib/categories";
 import { formatBytes, formatCount, formatDate, formatDuration, joinPath, percent } from "../lib/format";
 import { iconForEntry } from "../lib/icons";
-import { openContextMenu, restartAsAdmin, setState, startScan, stopScan, updateSettings, useApp, setSelection } from "../lib/store";
+import { openContextMenu, setState, startScan, stopScan, updateSettings, useApp, setSelection } from "../lib/store";
 import type { Category, Crumb, Entry, Hit, SortKey, TreeNode } from "../lib/types";
 import { EmptyState, InfoBar, ProgressBar, SearchField, Splitter, ToolButton, ToolSep } from "../win/Controls";
 import { G, Glyph, SafetyIndicator, ShellIcon } from "../win/Glyph";
@@ -457,11 +457,7 @@ export function AnalyzerTab() {
       {scan.status === "cancelled" && <InfoBar>This scan was stopped before it finished. Sizes include only the folders it reached.</InfoBar>}
       {scan.errorCount > 0 && !elevated && (
         <InfoBar kind="info">
-          {formatCount(scan.errorCount)} protected items could not be read and are not counted.{" "}
-          <button type="button" className="link" onClick={() => void restartAsAdmin()}>
-            Restart as administrator
-          </button>{" "}
-          to include them.
+          {formatCount(scan.errorCount)} protected items could not be read and are not counted, because Sift isn't running as administrator.
         </InfoBar>
       )}
       {error && <InfoBar onClose={() => setError(null)}>{error}</InfoBar>}

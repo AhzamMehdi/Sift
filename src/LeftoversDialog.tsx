@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { api, errorCode, errorMessage } from "./lib/api";
 import { formatBytes, formatCount, formatDate } from "./lib/format";
-import { afterUndo, loadApps, notify, openLeftovers, restartAsAdmin, setState, useApp } from "./lib/store";
+import { afterUndo, loadApps, notify, openLeftovers, setState, useApp } from "./lib/store";
 import type { Leftover, LeftoverKind, LeftoverRemoval, LeftoverScan, UninstalledApp } from "./lib/types";
 import { Dialog, ProgressBar } from "./win/Controls";
 import { G, Glyph, SafetyIndicator } from "./win/Glyph";
@@ -247,12 +247,9 @@ export function LeftoversDialog() {
               <div className="flex items-center gap-[7px]">
                 <Glyph g={G.admin} size={14} style={{ color: "var(--text-2)" }} />
                 <span className="min-w-0 flex-1">
-                  {needAdmin.length === 1 ? "1 selected item needs" : `${formatCount(needAdmin.length)} selected items need`} administrator rights. Sift will
-                  skip {needAdmin.length === 1 ? "it" : "them"}, or restart as administrator and open Installed Apps &gt; Leftovers again.
+                  {needAdmin.length === 1 ? "1 selected item needs" : `${formatCount(needAdmin.length)} selected items need`} administrator rights, and
+                  Sift isn't running as administrator, so it will skip {needAdmin.length === 1 ? "it" : "them"}.
                 </span>
-                <button type="button" className="btn small" onClick={() => void restartAsAdmin()} disabled={busy}>
-                  Restart as administrator
-                </button>
               </div>
             )
           )}

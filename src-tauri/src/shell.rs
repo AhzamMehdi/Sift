@@ -201,18 +201,6 @@ pub fn properties(path: &str) -> AppResult<()> {
     submit(|tx| Job::Properties(p.to_string_lossy().into_owned(), tx))?
 }
 
-/// Relaunch Sift elevated. Returns Ok(true) when the elevated copy started.
-pub fn restart_elevated() -> AppResult<bool> {
-    #[cfg(windows)]
-    {
-        win::runas_self()
-    }
-    #[cfg(not(windows))]
-    {
-        Ok(false)
-    }
-}
-
 // ---------------------------------------------------------------------------
 // PNG encoding (uncompressed deflate) and base64 — enough for small icons.
 // ---------------------------------------------------------------------------
@@ -305,7 +293,7 @@ mod win {
     use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
     use windows_sys::Win32::UI::Shell::{
         ExtractIconExW, SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_SMALLICON, SHGFI_TYPENAME,
-        SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW, ShellExecuteExW, ShellExecuteW,
+        SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW, ShellExecuteExW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO, SW_SHOWNORMAL};
 
@@ -458,26 +446,6 @@ mod win {
             ShellExecuteExW(&mut sei) != 0
         };
         if ok { Ok(()) } else { Err(AppError::Io(std::io::Error::last_os_error())) }
-    }
-
-    pub fn runas_self() -> AppResult<bool> {
-        let exe = std::env::current_exe().map_err(AppError::Io)?;
-        let verb = wide("runas");
-        let file = wide(&exe.to_string_lossy());
-        // The new copy waits for this one to exit (launch::wait_for_previous).
-        let params = wide(&format!("{} {}", crate::launch::AFTER_FLAG, std::process::id()));
-        // SAFETY: valid strings; null optional params.
-        let rc = unsafe {
-            ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), params.as_ptr(), std::ptr::null(), SW_SHOWNORMAL)
-        } as isize;
-        if rc > 32 {
-            return Ok(true);
-        }
-        let err = std::io::Error::last_os_error();
-        if err.raw_os_error() == Some(1223) {
-            return Ok(false); // the user declined the UAC prompt
-        }
-        Err(AppError::Io(err))
     }
 
     #[cfg(test)]

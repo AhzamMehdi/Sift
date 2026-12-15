@@ -16,7 +16,6 @@ import {
   measureJunk,
   notify,
   requestRemoval,
-  restartAsAdmin,
   scanAllDrives,
   setState,
   signOut,
@@ -76,7 +75,6 @@ function useMenus(): TopMenu[] {
   const tab = useApp((s) => s.tab);
   const settings = useApp((s) => s.settings);
   const running = useApp((s) => s.runningScanId != null);
-  const elevated = useApp((s) => s.system?.elevated ?? false);
   const selection = useApp((s) => s.selection);
   const scan = useApp((s) => s.scans.find((x) => x.id === s.scanId) ?? null);
   // Rebuilt when drives change so the Scan submenu is current.
@@ -125,7 +123,6 @@ function useMenus(): TopMenu[] {
       {
         label: "&File",
         items: [
-          { label: "Restart as &administrator", disabled: elevated || running, title: elevated ? "Already running as administrator" : "Stop the scan first", onClick: () => void restartAsAdmin() },
           { label: "&Clear scan history…", disabled: running, onClick: () => setState({ dialog: "clearHistory" }) },
           { label: "Removal &history…", onClick: () => setState({ dialog: "removalLog" }) },
           { label: "Chan&ge history…", onClick: () => setState({ dialog: "changes" }) },
@@ -192,7 +189,7 @@ function useMenus(): TopMenu[] {
         ],
       },
     ];
-  }, [tab, settings, running, elevated, selection, scan, drives, username, vorp]);
+  }, [tab, settings, running, selection, scan, drives, username, vorp]);
 }
 
 function useGlobalKeys() {

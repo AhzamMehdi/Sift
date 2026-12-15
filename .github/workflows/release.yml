@@ -97,3 +97,16 @@ jobs:
 
             The installer is not code-signed yet, so Windows SmartScreen may warn
             "Windows protected your PC". Choose More info, then Run anyway.
+
+      # Sift always runs as administrator (src-tauri/windows/app.manifest, release builds
+      # only). Fail if the built program doesn't ask for it; the draft is then not published.
+      - name: Check Sift asks for administrator rights
+        shell: pwsh
+        run: |
+          $exe = "src-tauri/target/release/sift.exe"
+          $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($exe))
+          if ($text -notmatch 'level="requireAdministrator"') {
+            Write-Error "$exe doesn't ask for administrator rights. Don't publish this draft."
+            exit 1
+          }
+          "$exe asks for administrator rights"

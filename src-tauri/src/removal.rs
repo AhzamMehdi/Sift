@@ -32,7 +32,7 @@ use crate::scan::walker::timestamps;
 pub const MAX_ITEMS: usize = 10_000;
 
 const CHANGED: &str = "Changed since the scan. Rescan, then try again.";
-const UNREADABLE: &str = "Sift could not read all of it. Restart as administrator, rescan, then try again.";
+const UNREADABLE: &str = "Sift could not read everything inside it, so it can't check what would be removed.";
 
 /// Path rules used to rate an entry; `safety::classify` in the app, a stub in tests.
 pub type Classifier = dyn Fn(&str, EntryKind, u32) -> Safety;

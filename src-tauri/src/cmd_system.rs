@@ -90,19 +90,6 @@ pub fn quit_app(app: AppHandle) {
     app.exit(0);
 }
 
-/// Relaunch elevated. Returns false if the user declined the UAC prompt.
-#[tauri::command]
-pub async fn restart_as_admin(app: AppHandle, state: State<'_, AppState>) -> AppResult<bool> {
-    if state.scan_running() {
-        return Err(AppError::ScanInProgress);
-    }
-    let started = blocking(shell::restart_elevated).await?;
-    if started {
-        app.exit(0);
-    }
-    Ok(started)
-}
-
 /// Delete all saved scan results (Sift's own data; the user's files are untouched).
 #[tauri::command]
 pub async fn clear_scan_history(state: State<'_, AppState>) -> AppResult<u64> {
