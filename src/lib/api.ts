@@ -7,7 +7,11 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
   AppError,
+  Changed,
+  ChangeSetInfo,
   CloseAction,
+  RestorePoint,
+  UndoOutcome,
   TrayAction,
   Category,
   CleanProgress,
@@ -152,11 +156,16 @@ export const api = {
   },
   cancelJunkClean: () => invoke<void>("cancel_junk_clean"),
   setStartupEnabled: (id: string, enabled: boolean, acknowledgeReview: boolean) =>
-    invoke<StartupItem>("set_startup_enabled", { id, enabled, acknowledgeReview }),
+    invoke<Changed<StartupItem>>("set_startup_enabled", { id, enabled, acknowledgeReview }),
   setTaskEnabled: (id: string, enabled: boolean, acknowledgeReview: boolean) =>
-    invoke<ScheduledTask>("set_task_enabled", { id, enabled, acknowledgeReview }),
+    invoke<Changed<ScheduledTask>>("set_task_enabled", { id, enabled, acknowledgeReview }),
   setServiceAutomatic: (id: string, automatic: boolean, acknowledgeReview: boolean) =>
-    invoke<ServiceItem>("set_service_automatic", { id, automatic, acknowledgeReview }),
+    invoke<Changed<ServiceItem>>("set_service_automatic", { id, automatic, acknowledgeReview }),
+  // Change history and restore points (src-tauri/src/changes.rs, restore.rs).
+  listChanges: (limit = 300) => invoke<ChangeSetInfo[]>("list_changes", { limit }),
+  undoChange: (id: number, force: boolean) => invoke<UndoOutcome>("undo_change", { id, force }),
+  createRestorePoint: () => invoke<RestorePoint>("create_restore_point"),
+  openSystemProtection: () => invoke<void>("open_system_protection"),
   /** Starts the app's own uninstaller; progress arrives as "app-uninstall" events. */
   uninstallApp: (id: string, acknowledgeReview: boolean) => invoke<UninstallStarted>("uninstall_app", { id, acknowledgeReview }),
 };

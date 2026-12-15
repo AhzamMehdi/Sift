@@ -486,3 +486,30 @@ export type TrayAction =
   | { kind: "scanAll" }
   | { kind: "scanFolder" }
   | { kind: "stopScan" };
+
+/** Something as Windows reports it after a change, and the change's id in File > Change
+ *  history (null when nothing needed changing). */
+export interface Changed<T> {
+  item: T;
+  changeId: number | null;
+}
+
+/** Which part of Sift made a change (src-tauri/src/changes.rs). */
+export type ChangeArea = "startup" | "tasks" | "services";
+
+export interface ChangeSetInfo {
+  id: number;
+  atMs: number;
+  area: ChangeArea | null;
+  title: string;
+  /** Windows restore point made before the change, if any. */
+  restorePoint: number | null;
+  undoneAtMs: number | null;
+  /** What changed, one line each. */
+  lines: string[];
+}
+
+/** "changedSince": something else changed the settings after Sift did; nothing was undone. */
+export type UndoOutcome = { status: "done"; area: ChangeArea | null; title: string } | { status: "changedSince"; lines: string[] };
+
+export type RestorePoint = { status: "created"; sequence: number } | { status: "off" };

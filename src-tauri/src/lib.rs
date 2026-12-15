@@ -1,5 +1,6 @@
 mod apps;
 mod categories;
+mod changes;
 mod clean;
 mod cmd_removal;
 mod cmd_system;
@@ -14,6 +15,7 @@ mod model;
 mod packages;
 mod platform;
 mod removal;
+mod restore;
 mod safety;
 mod scan;
 mod services;
@@ -162,6 +164,10 @@ pub fn run() {
             cmd_removal::set_startup_enabled,
             cmd_removal::set_task_enabled,
             cmd_removal::set_service_automatic,
+            cmd_removal::list_changes,
+            cmd_removal::undo_change,
+            cmd_removal::create_restore_point,
+            cmd_removal::open_system_protection,
             cmd_removal::uninstall_app,
             tray::set_tray_settings,
             tray::hide_to_tray,

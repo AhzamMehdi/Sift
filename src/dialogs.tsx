@@ -2,12 +2,13 @@
 // Removal history dialogs.
 
 import { useEffect, useRef, useState } from "react";
-import { api, errorMessage } from "./lib/api";
+import { api, errorCode, errorMessage } from "./lib/api";
 import { SAFETY_LABELS } from "./lib/categories";
 import { formatBytes, formatCount, formatDate } from "./lib/format";
-import { TABS, afterRemoval, notify, refreshScans, restartAsAdmin, setState, updateSettings, useApp, type Settings } from "./lib/store";
+import type { ChangeArea, ChangeSetInfo } from "./lib/types";
+import { TABS, afterRemoval, afterUndo, notify, refreshScans, restartAsAdmin, setState, updateSettings, useApp, type Settings } from "./lib/store";
 import type { ItemResult, Outcome, PlannedItem, RemovalLogEntry, RemovalMode, RemovalPlan, RemovalReport, RuleInfo, SystemDetails } from "./lib/types";
-import { Dialog, PropRow } from "./win/Controls";
+import { Dialog, ProgressBar, PropRow } from "./win/Controls";
 import { G, Glyph, SafetyIndicator } from "./win/Glyph";
 import { reveal } from "./tabs/shared";
 import { SignInDialog } from "./SignIn";
@@ -24,7 +25,223 @@ export function DialogHost() {
   if (dialog === "remove") return <RemoveDialog />;
   if (dialog === "removalLog") return <RemovalLogDialog />;
   if (dialog === "closeToTray") return <CloseDialog />;
+  if (dialog === "changes") return <ChangeHistoryDialog />;
+  if (dialog === "restorePoint") return <RestorePointDialog />;
   return null;
+}
+
+const AREA: Record<ChangeArea, { label: string; g: string }> = {
+  startup: { label: "Startup apps", g: G.startup },
+  tasks: { label: "Scheduled tasks", g: G.calendar },
+  services: { label: "Services", g: G.services },
+};
+
+/** File > Change history: changes Sift made to Windows settings, each with Undo. */
+function ChangeHistoryDialog() {
+  const [sets, setSets] = useState<ChangeSetInfo[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [needsAdmin, setNeedsAdmin] = useState<string | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+  /** Settings changed since Sift's change: confirm before undoing anyway. */
+  const [ask, setAsk] = useState<{ id: number; lines: string[] } | null>(null);
+  const load = () =>
+    api
+      .listChanges()
+      .then(setSets)
+      .catch((e) => setError(errorMessage(e)));
+  useEffect(() => void load(), []);
+
+  const undo = async (id: number, force: boolean) => {
+    setBusy(id);
+    setError(null);
+    setNeedsAdmin(null);
+    setAsk(null);
+    try {
+      const r = await api.undoChange(id, force);
+      if (r.status === "changedSince") setAsk({ id, lines: r.lines });
+      else {
+        afterUndo(r.area);
+        await load();
+      }
+    } catch (e) {
+      if (errorCode(e) === "needs_admin") setNeedsAdmin(errorMessage(e));
+      else setError(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Dialog
+      title="Change history"
+      onClose={close}
+      width={640}
+      buttons={
+        <button type="button" className="btn default" onClick={close}>
+          Close
+        </button>
+      }
+    >
+      <div className="mb-[7px]" style={{ color: "var(--text-2)" }}>
+        Changes Sift has made to Windows settings, newest first. Undo puts back exactly what a change replaced.
+      </div>
+      {needsAdmin && (
+        <div className="mb-[7px] flex items-center gap-[7px]">
+          <span className="min-w-0 flex-1">{needsAdmin}</span>
+          <button type="button" className="btn small" onClick={() => void restartAsAdmin()}>
+            Restart as administrator
+          </button>
+        </div>
+      )}
+      {error && (
+        <div className="mb-[7px]" style={{ color: "var(--protected)" }}>
+          {error}
+        </div>
+      )}
+      {sets && sets.length === 0 && <div>Sift hasn't changed any Windows settings yet.</div>}
+      {sets && sets.length > 0 && (
+        <div className="max-h-[360px] overflow-y-auto border" style={{ borderColor: "var(--line)" }}>
+          {sets.map((c) => {
+            const area = c.area ? AREA[c.area] : null;
+            return (
+              <div key={c.id} className="px-[7px] py-[6px]" style={{ borderBottom: "1px solid var(--line)" }}>
+                <div className="flex items-start gap-[7px]">
+                  <Glyph g={area?.g ?? G.settings} size={14} style={{ marginTop: 2, color: "var(--text-2)" }} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate" style={{ fontWeight: 600, opacity: c.undoneAtMs ? 0.6 : 1 }} title={c.title}>
+                      {c.title}
+                    </div>
+                    <div style={{ color: "var(--text-2)" }}>
+                      {formatDate(c.atMs)}
+                      {area ? ` · ${area.label}` : ""}
+                      {c.undoneAtMs ? ` · Undone ${formatDate(c.undoneAtMs)}` : ""}
+                    </div>
+                    {c.lines.map((l, i) => (
+                      <div key={i} className="selectable truncate" style={{ color: "var(--text-3)", fontSize: 11 }} title={l}>
+                        {l}
+                      </div>
+                    ))}
+                  </div>
+                  {!c.undoneAtMs && (
+                    <button type="button" className="btn small shrink-0" disabled={busy != null} onClick={() => void undo(c.id, false)}>
+                      {busy === c.id ? "Undoing…" : "Undo"}
+                    </button>
+                  )}
+                </div>
+                {ask?.id === c.id && (
+                  <div className="mt-[6px] rounded-[6px] p-[7px]" style={{ background: "var(--review-bg)", color: "var(--text)" }}>
+                    <div>Something has changed these settings since Sift did. Undo anyway puts back what Sift replaced, over the newer setting:</div>
+                    {ask.lines.map((l, i) => (
+                      <div key={i} className="truncate" style={{ fontSize: 11 }} title={l}>
+                        {l}
+                      </div>
+                    ))}
+                    <div className="mt-[6px] flex gap-[7px]">
+                      <button type="button" className="btn small" onClick={() => void undo(c.id, true)}>
+                        Undo anyway
+                      </button>
+                      <button type="button" className="btn small" onClick={() => setAsk(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+/** Tools > Create a restore point. */
+function RestorePointDialog() {
+  const elevated = useApp((s) => s.system?.elevated ?? false);
+  const [step, setStep] = useState<"ready" | "working" | "created" | "off" | "failed">("ready");
+  const [sequence, setSequence] = useState<number | null>(null);
+  const [message, setMessage] = useState("");
+  const create = async () => {
+    setStep("working");
+    try {
+      const r = await api.createRestorePoint();
+      if (r.status === "created") {
+        setSequence(r.sequence);
+        setStep("created");
+      } else setStep("off");
+    } catch (e) {
+      setMessage(errorMessage(e));
+      setStep("failed");
+    }
+  };
+  const openSettings = () => void api.openSystemProtection().catch((e) => notify("error", errorMessage(e)));
+  return (
+    <Dialog
+      title="Create a restore point"
+      onClose={close}
+      width={460}
+      buttons={
+        step === "ready" ? (
+          <>
+            {elevated ? (
+              <button type="button" className="btn default" onClick={() => void create()}>
+                Create restore point
+              </button>
+            ) : (
+              <button type="button" className="btn default" onClick={() => void restartAsAdmin()}>
+                Restart as administrator
+              </button>
+            )}
+            <button type="button" className="btn" onClick={close}>
+              Cancel
+            </button>
+          </>
+        ) : (
+          <>
+            {(step === "created" || step === "off") && (
+              <button type="button" className="btn" onClick={openSettings}>
+                Open System Protection
+              </button>
+            )}
+            <button type="button" className="btn default" disabled={step === "working"} onClick={close}>
+              Close
+            </button>
+          </>
+        )
+      }
+    >
+      {step === "ready" && (
+        <>
+          <p>
+            A restore point saves Windows' system files, settings and installed programs, so System Restore can take the PC back to this moment if
+            something goes wrong. Your documents and photos aren't affected.
+          </p>
+          <p className="mt-[7px]" style={{ color: "var(--text-2)" }}>
+            Windows makes at most one restore point a day: if it made one in the last 24 hours, it keeps that one.
+            {!elevated && " Making a restore point needs administrator rights."}
+          </p>
+        </>
+      )}
+      {step === "working" && (
+        <>
+          <ProgressBar label="Creating a restore point" />
+          <p className="mt-[7px]">Creating a restore point. This can take a minute or two.</p>
+        </>
+      )}
+      {step === "created" && (
+        <p>
+          Restore point ready (number {sequence}). To go back to it, open System Protection and choose System Restore.
+        </p>
+      )}
+      {step === "off" && (
+        <p>
+          System Protection is off for your system drive, so Windows can't make restore points. To turn it on, open System Protection, select the
+          drive, choose Configure, then Turn on system protection.
+        </p>
+      )}
+      {step === "failed" && <p style={{ color: "var(--protected)" }}>{message}</p>}
+    </Dialog>
+  );
 }
 
 /** The close button, until the user says what it should do (src-tauri/src/tray.rs). */

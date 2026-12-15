@@ -1,17 +1,22 @@
-//! Minimal Windows registry access. Reading is general; the one write is `set_binary`,
-//! which `startup::set_enabled` uses for the `StartupApproved` values Task Manager writes.
+//! Windows registry access. Reading is general. Writing is for changes Sift records in its
+//! change history (`changes.rs`): values are read and written exactly as stored (type and
+//! bytes), and whole keys can be saved, deleted and put back, so every change can be undone.
 
 #![cfg(windows)]
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 
-use windows_sys::Win32::Foundation::{ERROR_SUCCESS, FILETIME};
+use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, FILETIME};
+use windows_sys::Win32::Storage::FileSystem::DELETE;
 use windows_sys::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, KEY_WOW64_32KEY, KEY_WOW64_64KEY, REG_BINARY,
-    REG_DWORD, REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_QWORD, REG_SZ, RegCloseKey, RegCreateKeyExW, RegEnumKeyExW,
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_CREATE_SUB_KEY, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, KEY_READ,
+    KEY_SET_VALUE, KEY_WOW64_32KEY, KEY_WOW64_64KEY, REG_BINARY, REG_DWORD, REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE,
+    REG_QWORD, REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyExW, RegDeleteTreeW, RegDeleteValueW, RegEnumKeyExW,
     RegEnumValueW, RegOpenKeyExW, RegQueryInfoKeyW, RegQueryValueExW, RegSetValueExW,
 };
+
+use crate::changes::{KeySnapshot, RegData};
 
 pub fn wide(s: &str) -> Vec<u16> {
     OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
@@ -140,6 +145,12 @@ impl Key {
     }
 
     pub fn value(&self, name: &str) -> Option<Value> {
+        let raw = self.raw(name)?;
+        decode(raw.kind, raw.data)
+    }
+
+    /// A value exactly as stored: its type and bytes, with nothing expanded.
+    pub fn raw(&self, name: &str) -> Option<RegData> {
         let w = wide(name);
         let mut kind = 0u32;
         let mut size = 0u32;
@@ -149,14 +160,14 @@ impl Key {
             return None;
         }
         let mut data = vec![0u8; size as usize + 2];
-        let mut size2 = size;
+        let mut size2 = size + 2;
         // SAFETY: data buffer holds `size2` bytes.
         let rc = unsafe { RegQueryValueExW(self.0, w.as_ptr(), std::ptr::null(), &mut kind, data.as_mut_ptr(), &mut size2) };
         if rc != ERROR_SUCCESS {
             return None;
         }
         data.truncate(size2 as usize);
-        decode(kind, data)
+        Some(RegData { kind, data })
     }
 
     pub fn string(&self, name: &str) -> Option<String> {
@@ -186,6 +197,11 @@ impl Key {
 
     /// All values as (name, value) pairs.
     pub fn values(&self) -> Vec<(String, Value)> {
+        self.values_raw().into_iter().filter_map(|(name, raw)| decode(raw.kind, raw.data).map(|v| (name, v))).collect()
+    }
+
+    /// All values exactly as stored.
+    pub fn values_raw(&self) -> Vec<(String, RegData)> {
         let mut out = Vec::new();
         let mut name = vec![0u16; 16_384];
         for index in 0.. {
@@ -229,9 +245,7 @@ impl Key {
             }
             data.truncate(size2 as usize);
             let value_name = String::from_utf16_lossy(&name[..name_len2 as usize]);
-            if let Some(v) = decode(kind, data) {
-                out.push((value_name, v));
-            }
+            out.push((value_name, RegData { kind, data }));
         }
         out
     }
@@ -244,9 +258,11 @@ fn view_flag(view: View) -> u32 {
     }
 }
 
-/// Write a REG_BINARY value, creating the key if it does not exist yet. Returns the
-/// Win32 error code on failure (5 = access denied, e.g. HKLM without elevation).
-pub fn set_binary(hive: Hive, path: &str, view: View, name: &str, data: &[u8]) -> Result<(), u32> {
+// Writes return the Win32 error code on failure (5 = access denied, e.g. HKLM without
+// administrator rights).
+
+/// Open a key for writing, creating it (and any missing parents) if needed.
+fn create(hive: Hive, path: &str, view: View, access: u32) -> Result<Key, u32> {
     let mut key: HKEY = std::ptr::null_mut();
     let wpath = wide(path);
     // SAFETY: valid NUL-terminated path; class, security attributes and disposition are optional.
@@ -257,21 +273,109 @@ pub fn set_binary(hive: Hive, path: &str, view: View, name: &str, data: &[u8]) -
             0,
             std::ptr::null(),
             REG_OPTION_NON_VOLATILE,
-            KEY_SET_VALUE | view_flag(view),
+            access | view_flag(view),
             std::ptr::null(),
             &mut key,
             std::ptr::null_mut(),
         )
     };
+    if rc == ERROR_SUCCESS { Ok(Key(key)) } else { Err(rc) }
+}
+
+/// Write a REG_BINARY value, creating the key if it does not exist yet.
+pub fn set_binary(hive: Hive, path: &str, view: View, name: &str, data: &[u8]) -> Result<(), u32> {
+    write_raw(hive, path, view, name, &RegData { kind: REG_BINARY, data: data.to_vec() })
+}
+
+/// A value exactly as stored, or None when the key or the value doesn't exist.
+pub fn read_raw(hive: Hive, path: &str, view: View, name: &str) -> Option<RegData> {
+    Key::open(hive, path, view)?.raw(name)
+}
+
+/// Write a value exactly (type and bytes), creating the key if needed.
+pub fn write_raw(hive: Hive, path: &str, view: View, name: &str, value: &RegData) -> Result<(), u32> {
+    let key = create(hive, path, view, KEY_SET_VALUE)?;
+    set_value(&key, name, value)
+}
+
+fn set_value(key: &Key, name: &str, value: &RegData) -> Result<(), u32> {
+    let wname = wide(name);
+    let len = u32::try_from(value.data.len()).map_err(|_| 87u32)?; // ERROR_INVALID_PARAMETER
+    // SAFETY: `data` holds `len` bytes; the key is open with KEY_SET_VALUE.
+    let rc = unsafe { RegSetValueExW(key.0, wname.as_ptr(), 0, value.kind, value.data.as_ptr(), len) };
+    if rc == ERROR_SUCCESS { Ok(()) } else { Err(rc) }
+}
+
+/// Delete a value. A value or key that is already gone is not an error.
+pub fn delete_value(hive: Hive, path: &str, view: View, name: &str) -> Result<(), u32> {
+    let mut key: HKEY = std::ptr::null_mut();
+    let wpath = wide(path);
+    // SAFETY: valid path and out pointer.
+    let rc = unsafe { RegOpenKeyExW(hive.handle(), wpath.as_ptr(), 0, KEY_SET_VALUE | view_flag(view), &mut key) };
+    if rc == ERROR_FILE_NOT_FOUND {
+        return Ok(());
+    }
     if rc != ERROR_SUCCESS {
         return Err(rc);
     }
     let key = Key(key);
     let wname = wide(name);
-    let len = u32::try_from(data.len()).map_err(|_| 87u32)?; // ERROR_INVALID_PARAMETER
-    // SAFETY: `data` holds `len` bytes; the key is open with KEY_SET_VALUE.
-    let rc = unsafe { RegSetValueExW(key.0, wname.as_ptr(), 0, REG_BINARY, data.as_ptr(), len) };
-    if rc == ERROR_SUCCESS { Ok(()) } else { Err(rc) }
+    // SAFETY: open key with KEY_SET_VALUE; valid name.
+    let rc = unsafe { RegDeleteValueW(key.0, wname.as_ptr()) };
+    if rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND { Ok(()) } else { Err(rc) }
+}
+
+/// A key with all its values and subkeys, or None when it doesn't exist. Fails (access
+/// denied) if any subkey can't be read, so a key is never deleted without a full copy.
+pub fn read_tree(hive: Hive, path: &str, view: View) -> Result<Option<KeySnapshot>, u32> {
+    fn walk(key: &Key, view: View) -> Result<KeySnapshot, u32> {
+        let mut keys = Vec::new();
+        for name in key.subkey_names() {
+            let sub = key.subkey(&name, view).ok_or(5u32)?; // ERROR_ACCESS_DENIED
+            keys.push((name, walk(&sub, view)?));
+        }
+        Ok(KeySnapshot { values: key.values_raw(), keys })
+    }
+    Key::open(hive, path, view).map(|k| walk(&k, view)).transpose()
+}
+
+/// Recreate a key from a snapshot: its values and subkeys are written over whatever is there.
+pub fn write_tree(hive: Hive, path: &str, view: View, tree: &KeySnapshot) -> Result<(), u32> {
+    let key = create(hive, path, view, KEY_SET_VALUE | KEY_CREATE_SUB_KEY)?;
+    for (name, value) in &tree.values {
+        set_value(&key, name, value)?;
+    }
+    drop(key);
+    for (name, sub) in &tree.keys {
+        write_tree(hive, &format!(r"{path}\{name}"), view, sub)?;
+    }
+    Ok(())
+}
+
+/// Delete a key with everything under it. A key that is already gone is not an error.
+pub fn delete_tree(hive: Hive, path: &str, view: View) -> Result<(), u32> {
+    let mut key: HKEY = std::ptr::null_mut();
+    let wpath = wide(path);
+    let access = DELETE | KEY_ENUMERATE_SUB_KEYS | KEY_QUERY_VALUE | KEY_SET_VALUE | view_flag(view);
+    // SAFETY: valid path and out pointer.
+    let rc = unsafe { RegOpenKeyExW(hive.handle(), wpath.as_ptr(), 0, access, &mut key) };
+    if rc == ERROR_FILE_NOT_FOUND {
+        return Ok(());
+    }
+    if rc != ERROR_SUCCESS {
+        return Err(rc);
+    }
+    let key = Key(key);
+    // SAFETY: open key; a null subkey empties the key itself (values and subkeys).
+    let rc = unsafe { RegDeleteTreeW(key.0, std::ptr::null()) };
+    if rc != ERROR_SUCCESS {
+        return Err(rc);
+    }
+    drop(key);
+    // Then the now-empty key, in the same registry view.
+    // SAFETY: valid path.
+    let rc = unsafe { RegDeleteKeyExW(hive.handle(), wpath.as_ptr(), view_flag(view), 0) };
+    if rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND { Ok(()) } else { Err(rc) }
 }
 
 fn decode(kind: u32, data: Vec<u8>) -> Option<Value> {
@@ -344,6 +448,32 @@ mod tests {
         assert_eq!(read.as_deref(), Some(&[3u8, 0, 0, 0, 1, 2][..]));
         assert_eq!(overwritten.as_deref(), Some(&[2u8][..]));
         assert!(Key::open(Hive::CurrentUser, &path, View::Native).is_none());
+    }
+
+    #[test]
+    fn saves_and_restores_keys_exactly() {
+        let path = format!(r"Software\Sift-test-tree-{}", std::process::id());
+        let (h, v) = (Hive::CurrentUser, View::Native);
+        let text = RegData { kind: REG_EXPAND_SZ, data: "%TEMP%\\x\0".encode_utf16().flat_map(|u| u.to_le_bytes()).collect() };
+        let dword = RegData { kind: REG_DWORD, data: 7u32.to_le_bytes().to_vec() };
+        write_raw(h, &path, v, "", &text).unwrap();
+        write_raw(h, &format!(r"{path}\a\b"), v, "n", &dword).unwrap();
+        // Read back exactly: REG_EXPAND_SZ is not expanded.
+        assert_eq!(read_raw(h, &path, v, ""), Some(text.clone()));
+        let saved = read_tree(h, &path, v).unwrap().unwrap();
+        assert_eq!(saved.keys.len(), 1);
+        delete_tree(h, &path, v).unwrap();
+        assert_eq!(read_tree(h, &path, v), Ok(None));
+        delete_tree(h, &path, v).unwrap(); // already gone: fine
+        write_tree(h, &path, v, &saved).unwrap();
+        let restored = read_tree(h, &path, v).unwrap();
+        delete_value(h, &path, v, "").unwrap();
+        delete_value(h, &path, v, "").unwrap(); // already gone: fine
+        let without_value = read_raw(h, &path, v, "");
+        delete_tree(h, &path, v).unwrap();
+        assert_eq!(restored, Some(saved));
+        assert_eq!(without_value, None);
+        assert!(Key::open(h, &path, v).is_none());
     }
 
     #[test]

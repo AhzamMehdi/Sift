@@ -9,11 +9,12 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::apps::AppSafety;
+use crate::changes::Change;
 use crate::error::{AppError, AppResult};
 use crate::safety::SafetyLevel;
 use crate::startup::{in_windows_folder, is_hardware, is_security, is_updater};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum StartType {
     Automatic,
@@ -131,7 +132,8 @@ mod scm {
     use windows_sys::Win32::System::Services::{
         CloseServiceHandle, ChangeServiceConfigW, ENUM_SERVICE_STATUS_PROCESSW, EnumServicesStatusExW, OpenSCManagerW, OpenServiceW,
         QUERY_SERVICE_CONFIGW, QueryServiceConfig2W, QueryServiceConfigW, SC_ENUM_PROCESS_INFO, SC_HANDLE, SC_MANAGER_CONNECT,
-        SC_MANAGER_ENUMERATE_SERVICE, SERVICE_AUTO_START, SERVICE_CHANGE_CONFIG, SERVICE_CONFIG_DELAYED_AUTO_START_INFO,
+        ChangeServiceConfig2W, SC_MANAGER_ENUMERATE_SERVICE, SERVICE_AUTO_START, SERVICE_CHANGE_CONFIG, SERVICE_CONFIG_DELAYED_AUTO_START_INFO,
+        SERVICE_DISABLED,
         SERVICE_CONFIG_DESCRIPTION, SERVICE_CONFIG_TRIGGER_INFO, SERVICE_DELAYED_AUTO_START_INFO, SERVICE_DEMAND_START, SERVICE_DESCRIPTIONW,
         SC_STATUS_PROCESS_INFO, SERVICE_NO_CHANGE, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_STATE_ALL,
         SERVICE_STATUS_PROCESS, SERVICE_TRIGGER_INFO, SERVICE_WIN32, SERVICE_WIN32_SHARE_PROCESS, QueryServiceStatusEx,
@@ -322,12 +324,20 @@ mod scm {
         read(scm, id, None).ok_or_else(|| AppError::InvalidInput("This service is no longer installed. Refresh the list, then try again.".into()))
     }
 
-    pub fn set_automatic(id: &str, automatic: bool, acknowledge_review: bool) -> AppResult<ServiceItem> {
+    /// One service as Windows reports it now.
+    pub fn get(id: &str) -> AppResult<ServiceItem> {
+        let scm = manager(SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE)?;
+        find(&scm, id)
+    }
+
+    /// Make a service start automatically or manually. Returns the service as Windows now
+    /// reports it, and the change for the change history (None if nothing changed).
+    pub fn set_automatic(id: &str, automatic: bool, acknowledge_review: bool) -> AppResult<(ServiceItem, Option<Change>)> {
         let scm = manager(SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE)?;
         let item = find(&scm, id)?;
         let is_automatic = matches!(item.start, StartType::Automatic | StartType::Delayed);
         if (automatic && is_automatic) || (!automatic && item.start == StartType::Manual) {
-            return Ok(item);
+            return Ok((item, None));
         }
         match item.safety.level {
             SafetyLevel::Protected => {
@@ -339,7 +349,44 @@ mod scm {
             }
             _ => {}
         }
-        let service = match open(&scm, &item.id, SERVICE_CHANGE_CONFIG | SERVICE_QUERY_CONFIG) {
+        let start = if automatic { SERVICE_AUTO_START } else { SERVICE_DEMAND_START };
+        write_start(&scm, &item, start, None)?;
+        let updated = find(&scm, id)?;
+        let now_automatic = matches!(updated.start, StartType::Automatic | StartType::Delayed);
+        if now_automatic != automatic || (!automatic && updated.start != StartType::Manual) {
+            return Err(AppError::Internal("Windows accepted the change, but the service still shows its old start type.".into()));
+        }
+        tracing::info!(id, automatic, "service start type changed");
+        let change = Change::ServiceStart { id: updated.id.clone(), before: item.start, after: updated.start };
+        Ok((updated, Some(change)))
+    }
+
+    /// Undo: put a service's start type back exactly, whatever its rating.
+    pub fn restore_start(id: &str, start: StartType) -> AppResult<ServiceItem> {
+        let scm = manager(SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE)?;
+        let item = find(&scm, id)?;
+        if item.start == start {
+            return Ok(item);
+        }
+        let (code, delayed) = match start {
+            StartType::Automatic => (SERVICE_AUTO_START, Some(false)),
+            StartType::Delayed => (SERVICE_AUTO_START, Some(true)),
+            StartType::Manual => (SERVICE_DEMAND_START, None),
+            StartType::Disabled => (SERVICE_DISABLED, None),
+            StartType::Other => return Err(AppError::InvalidInput("Sift doesn't change services that start with the system.".into())),
+        };
+        write_start(&scm, &item, code, delayed)?;
+        let updated = find(&scm, id)?;
+        if updated.start != start {
+            return Err(AppError::Internal("Windows accepted the change, but the service still shows another start type.".into()));
+        }
+        tracing::info!(id, ?start, "service start type restored");
+        Ok(updated)
+    }
+
+    /// Set the start type, and the delayed-start flag when given. Nothing else changes.
+    fn write_start(scm: &Handle, item: &ServiceItem, start: u32, delayed: Option<bool>) -> AppResult<()> {
+        let service = match open(scm, &item.id, SERVICE_CHANGE_CONFIG | SERVICE_QUERY_CONFIG) {
             Ok(h) => h,
             Err(ERROR_ACCESS_DENIED) if !crate::platform::is_elevated() => {
                 return Err(AppError::NeedsAdmin(
@@ -351,7 +398,6 @@ mod scm {
             }
             Err(code) => return Err(AppError::Internal(format!("Windows didn't open the service (error {code})."))),
         };
-        let start = if automatic { SERVICE_AUTO_START } else { SERVICE_DEMAND_START };
         // SAFETY: valid handle; nulls leave every other setting unchanged.
         let ok = unsafe {
             ChangeServiceConfigW(
@@ -372,19 +418,21 @@ mod scm {
             let code = unsafe { GetLastError() };
             return Err(AppError::Internal(format!("Windows did not accept the change (error {code}).")));
         }
-        drop(service);
-        let updated = find(&scm, id)?;
-        let now_automatic = matches!(updated.start, StartType::Automatic | StartType::Delayed);
-        if now_automatic != automatic || (!automatic && updated.start != StartType::Manual) {
-            return Err(AppError::Internal("Windows accepted the change, but the service still shows its old start type.".into()));
+        if let Some(delayed) = delayed {
+            let info = SERVICE_DELAYED_AUTO_START_INFO { fDelayedAutostart: delayed.into() };
+            // SAFETY: valid handle opened with SERVICE_CHANGE_CONFIG; `info` outlives the call.
+            let ok = unsafe { ChangeServiceConfig2W(service.0, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, &info as *const _ as *const _) } != 0;
+            if !ok {
+                let code = unsafe { GetLastError() };
+                return Err(AppError::Internal(format!("Windows did not accept the delayed-start setting (error {code}).")));
+            }
         }
-        tracing::info!(id, automatic, "service start type changed");
-        Ok(updated)
+        Ok(())
     }
 }
 
 #[cfg(windows)]
-pub use scm::{list, set_automatic};
+pub use scm::{get, list, restore_start, set_automatic};
 
 #[cfg(not(windows))]
 pub fn list() -> AppResult<Vec<ServiceItem>> {
@@ -392,7 +440,17 @@ pub fn list() -> AppResult<Vec<ServiceItem>> {
 }
 
 #[cfg(not(windows))]
-pub fn set_automatic(_: &str, _: bool, _: bool) -> AppResult<ServiceItem> {
+pub fn set_automatic(_: &str, _: bool, _: bool) -> AppResult<(ServiceItem, Option<Change>)> {
+    Err(AppError::InvalidInput("Services can only be changed on Windows.".into()))
+}
+
+#[cfg(not(windows))]
+pub fn get(_: &str) -> AppResult<ServiceItem> {
+    Err(AppError::InvalidInput("Services exist only on Windows.".into()))
+}
+
+#[cfg(not(windows))]
+pub fn restore_start(_: &str, _: StartType) -> AppResult<ServiceItem> {
     Err(AppError::InvalidInput("Services can only be changed on Windows.".into()))
 }
 

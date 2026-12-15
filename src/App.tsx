@@ -128,6 +128,7 @@ function useMenus(): TopMenu[] {
           { label: "Restart as &administrator", disabled: elevated || running, title: elevated ? "Already running as administrator" : "Stop the scan first", onClick: () => void restartAsAdmin() },
           { label: "&Clear scan history…", disabled: running, onClick: () => setState({ dialog: "clearHistory" }) },
           { label: "Removal &history…", onClick: () => setState({ dialog: "removalLog" }) },
+          { label: "Chan&ge history…", onClick: () => setState({ dialog: "changes" }) },
           { separator: true },
           ...accountItems,
           { label: "E&xit", shortcut: "Alt+F4", onClick: () => void api.quit() },
@@ -177,6 +178,7 @@ function useMenus(): TopMenu[] {
           { label: "Show in File &Explorer", disabled: !selection, onClick: () => selection && reveal(selection.path) },
           { label: "P&roperties", shortcut: "Alt+Enter", disabled: !selection, onClick: () => selection && properties(selection.path) },
           { separator: true },
+          { label: "Create a restore &point…", onClick: () => setState({ dialog: "restorePoint" }) },
           { label: "&Options…", onClick: () => setState({ dialog: "options" }) },
         ],
       },
@@ -320,6 +322,19 @@ function MainWindow() {
         {notice && (
           <InfoBar kind={notice.kind === "error" ? "warning" : "info"} onClose={() => setState({ notice: null })}>
             {notice.text}
+            {notice.action && (
+              <button
+                type="button"
+                className="link ml-[7px]"
+                onClick={() => {
+                  const run = notice.action!.run;
+                  setState({ notice: null });
+                  run();
+                }}
+              >
+                {notice.action.label}
+              </button>
+            )}
           </InfoBar>
         )}
         <main className="flex min-h-0 flex-1 flex-col" style={{ background: "var(--pane)" }} role="tabpanel" aria-label={TABS.find((t) => t.id === tab)?.label}>

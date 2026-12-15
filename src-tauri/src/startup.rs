@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::apps::AppSafety;
+use crate::changes::Change;
 use crate::error::{AppError, AppResult};
 use crate::safety::SafetyLevel;
 
@@ -379,14 +380,15 @@ fn find(id: &str) -> AppResult<StartupItem> {
 
 /// Enable or disable a startup app as Task Manager does. Protected apps are never
 /// disabled, and Review apps only when `acknowledge_review` is set; enabling is always
-/// allowed. Returns the app as Windows now reports it.
-pub fn set_enabled(id: &str, enabled: bool, acknowledge_review: bool) -> AppResult<StartupItem> {
+/// allowed. Returns the app as Windows now reports it, and the change for the change
+/// history (None if nothing changed).
+pub fn set_enabled(id: &str, enabled: bool, acknowledge_review: bool) -> AppResult<(StartupItem, Option<Change>)> {
     let item = find(id)?;
     let Some(approval) = item.approval.clone() else {
         return Err(AppError::InvalidInput("Run-once entries start only once, at the next sign-in, and can't be enabled or disabled.".into()));
     };
     if item.enabled == Some(enabled) {
-        return Ok(item);
+        return Ok((item, None));
     }
     if !enabled {
         match item.safety.level {
@@ -399,22 +401,32 @@ pub fn set_enabled(id: &str, enabled: bool, acknowledge_review: bool) -> AppResu
             _ => {}
         }
     }
-    write_approval(&approval, enabled)?;
+    let change = write_approval(&approval, enabled)?;
     let updated = find(id)?;
     if updated.enabled != Some(enabled) {
         return Err(AppError::Internal("Windows accepted the change, but the app still shows its old state.".into()));
     }
     tracing::info!(id, enabled, "startup app changed");
-    Ok(updated)
+    Ok((updated, Some(change)))
 }
 
+/// Write the StartupApproved value. Returns the change, with the value as it was before
+/// (None when the app had never been switched off), so Undo can put it back exactly.
 #[cfg(windows)]
-fn write_approval(a: &Approval, enabled: bool) -> AppResult<()> {
+fn write_approval(a: &Approval, enabled: bool) -> AppResult<Change> {
+    use crate::changes::{RegHive, RegLocation, RegView};
     use crate::winreg::{self, Hive, View};
     let hive = if a.all_users { Hive::LocalMachine } else { Hive::CurrentUser };
+    let path = format!(r"{APPROVED}\{}", a.sub);
+    let before = winreg::read_raw(hive, &path, View::Native, &a.value);
     let data = approved_data(enabled, filetime_now());
-    match winreg::set_binary(hive, &format!(r"{APPROVED}\{}", a.sub), View::Native, &a.value, &data) {
-        Ok(()) => Ok(()),
+    match winreg::set_binary(hive, &path, View::Native, &a.value, &data) {
+        Ok(()) => Ok(Change::RegistryValue {
+            at: RegLocation { hive: if a.all_users { RegHive::LocalMachine } else { RegHive::CurrentUser }, view: RegView::Native, key: path.clone() },
+            name: a.value.clone(),
+            before,
+            after: winreg::read_raw(hive, &path, View::Native, &a.value),
+        }),
         Err(5) => Err(AppError::InvalidInput(
             "Apps that start for all users can only be changed with administrator rights. Choose File > Restart as administrator, then try again.".into(),
         )),
@@ -423,7 +435,7 @@ fn write_approval(a: &Approval, enabled: bool) -> AppResult<()> {
 }
 
 #[cfg(not(windows))]
-fn write_approval(_: &Approval, _: bool) -> AppResult<()> {
+fn write_approval(_: &Approval, _: bool) -> AppResult<Change> {
     Err(AppError::InvalidInput("Startup apps can only be changed on Windows.".into()))
 }
 

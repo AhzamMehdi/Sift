@@ -172,6 +172,31 @@ security software (Protected). Every other service is Review first, because some
 expect their service to be running already, so taking one off Automatic needs a
 confirmation. Changing how a service starts always needs administrator rights.
 
+## Change history and restore points
+
+Every change Sift makes to a Windows setting (a startup app, a scheduled task, a service)
+is recorded with what it replaced (`src-tauri/src/changes.rs`), so it can be undone:
+
+- **Undo** appears in the message after each change, and **File > Change history** lists
+  every change, newest first, each with Undo.
+- Undo puts back exactly what was there before: registry values with their original type
+  and bytes (or removes a value that didn't exist), a task's Enabled flag, a service's start
+  type including "Automatic (delayed)" and Disabled. The safety rules are for making changes;
+  undo only restores, so it isn't blocked by them.
+- Before undoing, Sift checks that each setting is still as it left it. If something else has
+  changed it since, nothing is changed until you choose **Undo anyway**.
+- The history is kept in Sift's database, separately from scans: clearing scan history
+  doesn't remove it. Older versions of Sift open the same database and ignore it.
+- Whole registry keys can be saved, deleted and put back with all their values and subkeys
+  (`winreg.rs`). Nothing uses this yet; it is there for leftover cleanup after uninstalling
+  and for system tweaks.
+
+**Tools > Create a restore point** asks Windows' System Restore for a restore point
+(`src-tauri/src/restore.rs`). It needs administrator rights and System Protection turned
+on for the system drive; if it's off, Sift says so and opens System Protection, where it
+can be turned on. Windows makes at most one restore point a day: if one was made in the
+last 24 hours, Windows keeps that one instead.
+
 ## Uninstalling apps
 
 Uninstall on the Installed Apps tab (or Del) starts the app's own uninstaller, or for a
@@ -328,6 +353,8 @@ src-tauri/src/
   startup.rs     startup entries, .lnk parsing, version resources, enable/disable
   tasks.rs       scheduled tasks through Task Scheduler's COM API, enable/disable
   services.rs    services from the Service Control Manager, Automatic/Manual start
+  changes.rs     change history: what each change replaced, undo with a changed-since check
+  restore.rs     Windows restore points (System Restore), System Protection settings
   uninstall.rs   starts an app's own uninstaller and watches for the app to disappear
   safety.rs      rule-based safety guidance
   vorp.rs        VORP account sign-in, DPAPI-sealed session, usage summary (`vorp` feature)
@@ -335,7 +362,7 @@ src-tauri/src/
   launch.rs      command line: --scan from File Explorer, --after for the admin restart
   tray.rs        notification-area icon, its menu and quick panel, close to the tray
   shell.rs       shell icons/type names (COM worker thread), Explorer, Properties, elevation
-  winreg.rs      minimal registry wrapper; its one write is set_binary (StartupApproved)
+  winreg.rs      registry: reads, exact value writes and deletes, whole-key save/restore
   update.rs      signed-in-only update check and install (`vorp` feature)
   cmd_*.rs, commands.rs   typed Tauri commands (no shell access for the UI)
 src/

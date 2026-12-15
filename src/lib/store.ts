@@ -6,6 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import { api, errorCode, errorMessage } from "./api";
 import { setDecimalUnits } from "./format";
 import type {
+  ChangeArea,
   CloseAction,
   DriveInfo,
   InstalledApp,
@@ -92,7 +93,24 @@ function loadSettings(): Settings {
   return { ...DEFAULTS };
 }
 
-export type DialogId = "options" | "about" | "shortcuts" | "clearHistory" | "signIn" | "remove" | "removalLog" | "closeToTray" | null;
+export type DialogId =
+  | "options"
+  | "about"
+  | "shortcuts"
+  | "clearHistory"
+  | "signIn"
+  | "remove"
+  | "removalLog"
+  | "closeToTray"
+  | "changes"
+  | "restorePoint"
+  | null;
+
+/** A button in the notice bar, such as Undo. */
+export interface NoticeAction {
+  label: string;
+  run: () => void;
+}
 
 /** The current tab's selected item. `entryId` is set for items from a saved scan. */
 export interface Selection {
@@ -135,7 +153,7 @@ export interface AppState {
   services: Loadable<ServiceItem[]>;
   junk: Loadable<JunkReport>;
   dialog: DialogId;
-  notice: { kind: "error" | "info"; text: string } | null;
+  notice: { kind: "error" | "info"; text: string; action?: NoticeAction } | null;
   contextMenu: { x: number; y: number; items: MenuItem[] } | null;
   /** The item selected in the current tab, for Edit and Tools menu commands. */
   selection: Selection | null;
@@ -227,8 +245,8 @@ export async function afterRemoval() {
   setState({ dataVersion: state.dataVersion + 1, selection: null });
 }
 
-export function notify(kind: "error" | "info", text: string) {
-  setState({ notice: { kind, text } });
+export function notify(kind: "error" | "info", text: string, action?: NoticeAction) {
+  setState({ notice: { kind, text, action } });
 }
 
 // ---------------------------------------------------------------- settings & theme
@@ -377,10 +395,14 @@ function listenForUninstalls() {
 /** Turn a startup app on or off. Returns false (and shows why) if Windows or Sift refused. */
 export async function setStartupEnabled(item: StartupItem, enabled: boolean, acknowledgeReview = false) {
   try {
-    const updated = await api.setStartupEnabled(item.id, enabled, acknowledgeReview);
+    const { item: updated, changeId } = await api.setStartupEnabled(item.id, enabled, acknowledgeReview);
     const data = state.startup.data?.map((i) => (i.id === updated.id ? updated : i)) ?? null;
     setState({ startup: { ...state.startup, data } });
-    notify("info", enabled ? `${updated.name} will start with Windows.` : `${updated.name} won't start with Windows anymore. You can enable it again here or in Task Manager.`);
+    notify(
+      "info",
+      enabled ? `${updated.name} will start with Windows.` : `${updated.name} won't start with Windows anymore. You can enable it again here or in Task Manager.`,
+      undoAction(changeId),
+    );
     return true;
   } catch (e) {
     notify("error", errorMessage(e));
@@ -393,10 +415,14 @@ export type ChangeOutcome = "done" | "needsAdmin" | "failed";
 /** Turn a scheduled task on or off. */
 export async function setTaskEnabled(task: ScheduledTask, enabled: boolean, acknowledgeReview = false): Promise<ChangeOutcome> {
   try {
-    const updated = await api.setTaskEnabled(task.id, enabled, acknowledgeReview);
+    const { item: updated, changeId } = await api.setTaskEnabled(task.id, enabled, acknowledgeReview);
     const data = state.tasks.data?.map((t) => (t.id === updated.id ? updated : t)) ?? null;
     setState({ tasks: { ...state.tasks, data } });
-    notify("info", enabled ? `${updated.name} will run on its schedule again.` : `${updated.name} won't run anymore. You can enable it again here or in Task Scheduler.`);
+    notify(
+      "info",
+      enabled ? `${updated.name} will run on its schedule again.` : `${updated.name} won't run anymore. You can enable it again here or in Task Scheduler.`,
+      undoAction(changeId),
+    );
     return "done";
   } catch (e) {
     if (errorCode(e) === "needs_admin") return "needsAdmin";
@@ -408,7 +434,7 @@ export async function setTaskEnabled(task: ScheduledTask, enabled: boolean, ackn
 /** Make a service start automatically (with Windows) or manually (when something needs it). */
 export async function setServiceAutomatic(service: ServiceItem, automatic: boolean, acknowledgeReview = false): Promise<ChangeOutcome> {
   try {
-    const updated = await api.setServiceAutomatic(service.id, automatic, acknowledgeReview);
+    const { item: updated, changeId } = await api.setServiceAutomatic(service.id, automatic, acknowledgeReview);
     const data = state.services.data?.map((s) => (s.id === updated.id ? updated : s)) ?? null;
     setState({ services: { ...state.services, data } });
     notify(
@@ -416,6 +442,7 @@ export async function setServiceAutomatic(service: ServiceItem, automatic: boole
       automatic
         ? `${updated.name} will start with Windows.`
         : `${updated.name} won't start with Windows anymore; it starts when something needs it. You can change it back here or in Services.`,
+      undoAction(changeId),
     );
     return "done";
   } catch (e) {
@@ -423,6 +450,39 @@ export async function setServiceAutomatic(service: ServiceItem, automatic: boole
     notify("error", errorMessage(e));
     return "failed";
   }
+}
+
+// ---------------------------------------------------------------- change history
+
+function undoAction(changeId: number | null): NoticeAction | undefined {
+  return changeId == null ? undefined : { label: "Undo", run: () => void undoFromNotice(changeId) };
+}
+
+/** Undo from the notice bar. If something else changed the setting since, send the user to
+ *  File > Change history, which shows what and can undo anyway. */
+async function undoFromNotice(id: number) {
+  try {
+    const r = await api.undoChange(id, false);
+    if (r.status === "done") {
+      afterUndo(r.area);
+      notify("info", `Undone: ${r.title}.`);
+    } else {
+      notify("info", "That setting has changed since. Open the change history to see what changed and undo anyway.", {
+        label: "Change history",
+        run: () => setState({ dialog: "changes" }),
+      });
+    }
+  } catch (e) {
+    if (errorCode(e) === "needs_admin") notify("error", errorMessage(e), { label: "Restart as administrator", run: () => void restartAsAdmin() });
+    else notify("error", errorMessage(e));
+  }
+}
+
+/** Refresh the list an undone change belongs to. */
+export function afterUndo(area: ChangeArea | null) {
+  if (area === "startup") void loadStartup();
+  if (area === "tasks") void loadTasks();
+  if (area === "services") void loadServices();
 }
 
 export function measureJunk() {

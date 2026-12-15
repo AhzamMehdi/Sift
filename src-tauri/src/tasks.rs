@@ -10,6 +10,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::apps::AppSafety;
+use crate::changes::Change;
 use crate::error::{AppError, AppResult};
 use crate::safety::SafetyLevel;
 use crate::startup::{is_hardware, is_security, is_updater};
@@ -371,16 +372,39 @@ mod com {
             .map_err(|_| AppError::InvalidInput("This task is no longer registered. Refresh the list, then try again.".into()))
     }
 
-    pub fn set_enabled(id: &str, enabled: bool, acknowledge_review: bool) -> AppResult<ScheduledTask> {
+    /// One task as Task Scheduler reports it now.
+    pub fn get(id: &str) -> AppResult<ScheduledTask> {
+        let _com = Com::init();
+        let service = connect()?;
+        let folder = root(&service)?;
+        read(&open(&folder, id)?).ok_or_else(|| AppError::Internal("Task Scheduler didn't describe this task.".into()))
+    }
+
+    /// Turn a task on or off, as Task Scheduler does. Returns the task as Windows now reports
+    /// it, and the change for the change history (None if nothing changed).
+    pub fn set_enabled(id: &str, enabled: bool, acknowledge_review: bool) -> AppResult<(ScheduledTask, Option<Change>)> {
+        let (task, before) = change(id, enabled, Some(acknowledge_review))?;
+        let change = (before != task.enabled).then(|| Change::TaskEnabled { id: task.id.clone(), before, after: task.enabled });
+        Ok((task, change))
+    }
+
+    /// Undo: put a task back as it was, whatever its rating.
+    pub fn restore_enabled(id: &str, enabled: bool) -> AppResult<ScheduledTask> {
+        change(id, enabled, None).map(|(task, _)| task)
+    }
+
+    /// Set the Enabled flag. `check` is the review acknowledgement, or None to skip the
+    /// rating checks (undo). Returns the task now and whether it was enabled before.
+    fn change(id: &str, enabled: bool, check: Option<bool>) -> AppResult<(ScheduledTask, bool)> {
         let _com = Com::init();
         let service = connect()?;
         let folder = root(&service)?;
         let registered = open(&folder, id)?;
         let task = read(&registered).ok_or_else(|| AppError::Internal("Task Scheduler didn't describe this task.".into()))?;
         if task.enabled == enabled {
-            return Ok(task);
+            return Ok((task, enabled));
         }
-        if !enabled {
+        if let (false, Some(acknowledge_review)) = (enabled, check) {
             match task.safety.level {
                 SafetyLevel::Protected => return Err(AppError::InvalidInput(format!("Sift doesn't disable this task. {}", task.safety.reason))),
                 SafetyLevel::Review if !acknowledge_review => {
@@ -409,12 +433,12 @@ mod com {
             return Err(AppError::Internal("Windows accepted the change, but the task still shows its old state.".into()));
         }
         tracing::info!(id, enabled, "scheduled task changed");
-        Ok(updated)
+        Ok((updated, task.enabled))
     }
 }
 
 #[cfg(windows)]
-pub use com::{list, set_enabled};
+pub use com::{get, list, restore_enabled, set_enabled};
 
 #[cfg(not(windows))]
 pub fn list() -> AppResult<Vec<ScheduledTask>> {
@@ -422,7 +446,17 @@ pub fn list() -> AppResult<Vec<ScheduledTask>> {
 }
 
 #[cfg(not(windows))]
-pub fn set_enabled(_: &str, _: bool, _: bool) -> AppResult<ScheduledTask> {
+pub fn set_enabled(_: &str, _: bool, _: bool) -> AppResult<(ScheduledTask, Option<Change>)> {
+    Err(AppError::InvalidInput("Scheduled tasks can only be changed on Windows.".into()))
+}
+
+#[cfg(not(windows))]
+pub fn get(_: &str) -> AppResult<ScheduledTask> {
+    Err(AppError::InvalidInput("Scheduled tasks exist only on Windows.".into()))
+}
+
+#[cfg(not(windows))]
+pub fn restore_enabled(_: &str, _: bool) -> AppResult<ScheduledTask> {
     Err(AppError::InvalidInput("Scheduled tasks can only be changed on Windows.".into()))
 }
 

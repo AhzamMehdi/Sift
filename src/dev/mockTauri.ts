@@ -146,6 +146,15 @@ const task = (id: string, publisher: string | null, triggers: string[], enabled:
   command: `"C:\\Program Files\\${publisher ?? "Windows"}\\task.exe" /run`, actionNote: null, targetPath: null, targetExists: false,
   runAs: "Users", highestPrivileges: false, hidden: false, lastRun: last, nextRun: next, lastResult: 0, windows: id.startsWith("\\Microsoft\\Windows\\"), safety,
 });
+/** The change history (src-tauri/src/changes.rs), in memory. */
+type MockChange = { id: number; atMs: number; area: string; title: string; restorePoint: null; undoneAtMs: number | null; lines: string[]; undo: () => void };
+const changeSets: MockChange[] = [];
+function mockChange(area: string, title: string, line: string, undo: () => void): number {
+  const id = changeSets.length + 1;
+  changeSets.unshift({ id, atMs: Date.now(), area, title, restorePoint: null, undoneAtMs: null, lines: [line], undo });
+  return id;
+}
+
 let tasks = [
   task("\\GoogleUpdateTaskMachineUA", "Google LLC", ["Daily", "At sign-in"], true, review("Keeps an app up to date. Disabling it stops the app's automatic updates, including security fixes."), "2026-12-15T08:12:00", "2026-12-15T20:12:00"),
   task("\\OneDrive Reporting Task", "Microsoft Corporation", ["Daily"], true, safe("Disabling a scheduled task is reversible."), "2026-12-14T21:00:00", "2026-12-15T21:00:00"),
@@ -198,17 +207,45 @@ const handlers: Record<string, (a: any) => unknown> = {
   list_scheduled_tasks: () => tasks,
   list_services: () => services,
   set_task_enabled: (a) => {
+    const before = tasks.find((t) => t.id === a.id)!;
     tasks = tasks.map((t) => (t.id === a.id ? { ...t, enabled: a.enabled } : t));
-    return tasks.find((t) => t.id === a.id);
+    const line = `Scheduled task ${before.id}: ${before.enabled ? "Enabled" : "Disabled"} → ${a.enabled ? "Enabled" : "Disabled"}`;
+    const changeId = mockChange("tasks", `${a.enabled ? "Enabled" : "Disabled"} scheduled task ${before.name}`, line, () => {
+      tasks = tasks.map((t) => (t.id === a.id ? before : t));
+    });
+    return { item: tasks.find((t) => t.id === a.id), changeId };
   },
   set_service_automatic: (a) => {
+    const before = services.find((s) => s.id === a.id)!;
     services = services.map((s) => (s.id === a.id ? { ...s, start: a.automatic ? "automatic" : "manual" } : s));
-    return services.find((s) => s.id === a.id);
+    const line = `Service ${before.id}: ${before.start} → ${a.automatic ? "automatic" : "manual"}`;
+    const changeId = mockChange("services", `Set ${before.name} to start ${a.automatic ? "automatically" : "manually"}`, line, () => {
+      services = services.map((s) => (s.id === a.id ? before : s));
+    });
+    return { item: services.find((s) => s.id === a.id), changeId };
   },
   set_startup_enabled: (a) => {
+    const before = startup.find((s) => s.id === a.id)!;
     startup = startup.map((s) => (s.id === a.id ? { ...s, enabled: a.enabled } : s));
-    return startup.find((s) => s.id === a.id);
+    const line = `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run\\${before.name}: not set → 12 bytes`;
+    const changeId = mockChange("startup", `${a.enabled ? "Enabled" : "Disabled"} ${before.name} at startup`, line, () => {
+      startup = startup.map((s) => (s.id === a.id ? before : s));
+    });
+    return { item: startup.find((s) => s.id === a.id), changeId };
   },
+  list_changes: () => changeSets.map(({ undo: _, ...c }) => c),
+  undo_change: (a) => {
+    const c = changeSets.find((x) => x.id === a.id);
+    if (!c || c.undoneAtMs) throw { code: "invalid_input", message: "This change has already been undone." };
+    c.undo();
+    c.undoneAtMs = Date.now();
+    return { status: "done", area: c.area, title: c.title };
+  },
+  create_restore_point: async () => {
+    await new Promise((r) => setTimeout(r, 1500));
+    return { status: "created", sequence: 214 };
+  },
+  open_system_protection: () => undefined,
   find_large_files: () => ({ hits: [...entries.keys()].filter((k) => entries.get(k)!.kind === "file").map((k) => ({ entry: plain(k), path: pathOf(k) })).sort((x, y) => y.entry.size - x.entry.size).slice(0, 100), truncated: false, hiddenProtected: 2 }),
   find_empty_folders: () => ({ hits: [], truncated: false, hiddenProtected: 0 }),
   find_duplicates: () => ({ groups: [], hiddenProtected: 0 }),
@@ -222,7 +259,7 @@ let cb = 1;
   invoke: async (cmd: string, args: any) => {
     const h = handlers[cmd];
     if (!h) return null; // window/shell commands: nothing to do in a browser
-    return structuredClone(h(args ?? {}));
+    return structuredClone(await h(args ?? {}));
   },
   metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
 };

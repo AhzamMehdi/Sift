@@ -6,7 +6,11 @@
 //! - turning a startup app on or off (`startup::set_enabled`, one `StartupApproved` value);
 //! - turning a scheduled task on or off (`tasks::set_enabled`, the task's Enabled flag);
 //! - making a service start automatically or manually (`services::set_automatic`);
-//! - starting an app's own uninstaller (`uninstall`, from an app id).
+//! - starting an app's own uninstaller (`uninstall`, from an app id);
+//! - undoing a recorded change (`changes::undo`) and making a restore point (`restore`).
+//!
+//! Startup, task and service changes are recorded in the change history (`changes.rs`) with
+//! what they replaced, so each can be undone.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,11 +18,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, State, WebviewWindow};
 
+use crate::changes::{self, Area, Change, ChangeSetInfo, UndoOutcome};
 use crate::clean::{self, CleanProgress, CleanReport};
 use crate::commands::{AppState, blocking};
 use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::removal::{self, LogEntry, RemovalMode, RemovalPlan, RemovalReport};
+use crate::restore::{self, RestorePoint};
 use crate::safety;
 use crate::services::{self, ServiceItem};
 use crate::startup::{self, StartupItem};
@@ -165,23 +171,92 @@ pub fn cancel_junk_clean(state: State<'_, AppState>) {
     state.clean_cancel.store(true, Ordering::SeqCst);
 }
 
+/// Something as Windows reports it after a change, and the change's id in the change
+/// history (None when nothing needed changing, or it couldn't be recorded).
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Changed<T> {
+    item: T,
+    change_id: Option<i64>,
+}
+
+/// Save a change in the change history. The change itself has already happened, so a
+/// failure here is logged rather than reported as the change failing.
+fn remember<T>(db_path: &std::path::Path, item: T, change: Option<Change>, area: Area, title: impl FnOnce(&T) -> String) -> Changed<T> {
+    let change_id = change.and_then(|c| {
+        db::open(db_path)
+            .and_then(|conn| changes::record(&conn, area, &title(&item), None, &[c]))
+            .inspect_err(|e| tracing::warn!(error = %e, "could not record a change"))
+            .ok()
+    });
+    Changed { item, change_id }
+}
+
 /// Turn a startup app on or off, as Task Manager does. Returns the app as Windows now reports it.
 #[tauri::command]
-pub async fn set_startup_enabled(id: String, enabled: bool, acknowledge_review: bool) -> AppResult<StartupItem> {
-    blocking(move || startup::set_enabled(&id, enabled, acknowledge_review)).await
+pub async fn set_startup_enabled(state: State<'_, AppState>, id: String, enabled: bool, acknowledge_review: bool) -> AppResult<Changed<StartupItem>> {
+    let db_path = state.db_path.clone();
+    blocking(move || {
+        let (item, change) = startup::set_enabled(&id, enabled, acknowledge_review)?;
+        Ok(remember(&db_path, item, change, Area::Startup, |i| {
+            format!("{} {} at startup", if enabled { "Enabled" } else { "Disabled" }, i.name)
+        }))
+    })
+    .await
 }
 
 /// Turn a scheduled task on or off, as Task Scheduler does. Returns the task as Windows now reports it.
 #[tauri::command]
-pub async fn set_task_enabled(id: String, enabled: bool, acknowledge_review: bool) -> AppResult<ScheduledTask> {
-    blocking(move || tasks::set_enabled(&id, enabled, acknowledge_review)).await
+pub async fn set_task_enabled(state: State<'_, AppState>, id: String, enabled: bool, acknowledge_review: bool) -> AppResult<Changed<ScheduledTask>> {
+    let db_path = state.db_path.clone();
+    blocking(move || {
+        let (item, change) = tasks::set_enabled(&id, enabled, acknowledge_review)?;
+        Ok(remember(&db_path, item, change, Area::Tasks, |t| {
+            format!("{} scheduled task {}", if enabled { "Enabled" } else { "Disabled" }, t.name)
+        }))
+    })
+    .await
 }
 
 /// Make a service start automatically (with Windows) or manually. Returns the service as
 /// Windows now reports it.
 #[tauri::command]
-pub async fn set_service_automatic(id: String, automatic: bool, acknowledge_review: bool) -> AppResult<ServiceItem> {
-    blocking(move || services::set_automatic(&id, automatic, acknowledge_review)).await
+pub async fn set_service_automatic(state: State<'_, AppState>, id: String, automatic: bool, acknowledge_review: bool) -> AppResult<Changed<ServiceItem>> {
+    let db_path = state.db_path.clone();
+    blocking(move || {
+        let (item, change) = services::set_automatic(&id, automatic, acknowledge_review)?;
+        Ok(remember(&db_path, item, change, Area::Services, |s| {
+            format!("Set {} to start {}", s.name, if automatic { "automatically" } else { "manually" })
+        }))
+    })
+    .await
+}
+
+/// The change history, newest first.
+#[tauri::command]
+pub async fn list_changes(state: State<'_, AppState>, limit: u64) -> AppResult<Vec<ChangeSetInfo>> {
+    let db_path = state.db_path.clone();
+    blocking(move || changes::list(&db::open(&db_path)?, limit)).await
+}
+
+/// Undo a recorded change. Without `force`, nothing changes if something else has changed
+/// the setting since; the answer lists what.
+#[tauri::command]
+pub async fn undo_change(state: State<'_, AppState>, id: i64, force: bool) -> AppResult<UndoOutcome> {
+    let db_path = state.db_path.clone();
+    blocking(move || changes::undo(&db::open(&db_path)?, id, force)).await
+}
+
+/// Make a Windows restore point now.
+#[tauri::command]
+pub async fn create_restore_point() -> AppResult<RestorePoint> {
+    blocking(|| restore::create("Sift: restore point")).await
+}
+
+/// Open System Properties at System Protection.
+#[tauri::command]
+pub async fn open_system_protection() -> AppResult<()> {
+    blocking(restore::open_settings).await
 }
 
 /// Start an app's own uninstaller and watch for the app to disappear, or for a packaged app

@@ -88,6 +88,27 @@ CREATE TABLE IF NOT EXISTS removal_log (
 );
 "#;
 
+/// Change history (changes.rs). New tables only, so the schema version stays at 3: builds
+/// before 0.1.2 open the same database and ignore them. Kept when scan history is cleared.
+const SCHEMA_CHANGES: &str = r#"
+CREATE TABLE IF NOT EXISTS change_sets (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    at_ms         INTEGER NOT NULL,
+    area          TEXT    NOT NULL,
+    title         TEXT    NOT NULL,
+    restore_point INTEGER,           -- Windows restore point made first, if any
+    undone_at_ms  INTEGER
+);
+
+-- One row per change: JSON with the state before and after (changes.rs Change).
+CREATE TABLE IF NOT EXISTS changes (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    set_id  INTEGER NOT NULL,
+    detail  TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_changes_set ON changes(set_id);
+"#;
+
 pub fn open(path: &Path) -> AppResult<Connection> {
     let conn = Connection::open(path)?;
     conn.busy_timeout(std::time::Duration::from_secs(10))?;
@@ -113,6 +134,7 @@ pub fn init(path: &Path) -> AppResult<()> {
         )));
     }
     conn.execute_batch(SCHEMA_V1)?;
+    conn.execute_batch(SCHEMA_CHANGES)?;
     if version < 3 {
         // v3: per-folder bytes by file category, for the treemap colours and legend.
         // Scans made before it keep zeros, so their folders show as "other" until rescanned.
