@@ -37,7 +37,26 @@ pub struct RegLocation {
     pub key: String,
 }
 
+#[cfg(windows)]
+impl RegView {
+    pub fn into_view(self) -> crate::winreg::View {
+        match self {
+            RegView::Native => crate::winreg::View::Native,
+            RegView::Wow32 => crate::winreg::View::Wow64_32,
+        }
+    }
+}
+
 impl RegLocation {
+    #[cfg(windows)]
+    pub fn hive_view(&self) -> (crate::winreg::Hive, crate::winreg::View) {
+        let hive = match self.hive {
+            RegHive::CurrentUser => crate::winreg::Hive::CurrentUser,
+            RegHive::LocalMachine => crate::winreg::Hive::LocalMachine,
+        };
+        (hive, self.view.into_view())
+    }
+
     pub fn path(&self) -> String {
         let hive = match self.hive {
             RegHive::CurrentUser => "HKCU",
@@ -89,6 +108,8 @@ pub enum Area {
     Startup,
     Tasks,
     Services,
+    /// Leftovers removed after an uninstall (`leftovers.rs`).
+    Uninstall,
 }
 
 impl Area {
@@ -97,6 +118,7 @@ impl Area {
             Area::Startup => "startup",
             Area::Tasks => "tasks",
             Area::Services => "services",
+            Area::Uninstall => "uninstall",
         }
     }
 
@@ -105,6 +127,7 @@ impl Area {
             "startup" => Some(Area::Startup),
             "tasks" => Some(Area::Tasks),
             "services" => Some(Area::Services),
+            "uninstall" => Some(Area::Uninstall),
             _ => None,
         }
     }
@@ -287,21 +310,7 @@ fn value_text(value: Option<&RegData>) -> String {
 #[cfg(windows)]
 mod platform {
     use super::*;
-    use crate::winreg::{self, Hive, View};
-
-    fn hive(h: RegHive) -> Hive {
-        match h {
-            RegHive::CurrentUser => Hive::CurrentUser,
-            RegHive::LocalMachine => Hive::LocalMachine,
-        }
-    }
-
-    fn view(v: RegView) -> View {
-        match v {
-            RegView::Native => View::Native,
-            RegView::Wow32 => View::Wow64_32,
-        }
-    }
+    use crate::winreg;
 
     fn registry_error(at: &RegLocation, code: u32) -> AppError {
         match code {
@@ -318,10 +327,12 @@ mod platform {
     pub fn is_as_left(change: &Change) -> AppResult<bool> {
         Ok(match change {
             Change::RegistryValue { at, name, after, .. } => {
-                winreg::read_raw(hive(at.hive), &at.key, view(at.view), name).as_ref() == after.as_ref()
+                let (h, v) = at.hive_view();
+                winreg::read_raw(h, &at.key, v, name).as_ref() == after.as_ref()
             }
             Change::RegistryKey { at, after, .. } => {
-                winreg::read_tree(hive(at.hive), &at.key, view(at.view)).map_err(|code| registry_error(at, code))?.as_ref() == after.as_ref()
+                let (h, v) = at.hive_view();
+                winreg::read_tree(h, &at.key, v).map_err(|code| registry_error(at, code))?.as_ref() == after.as_ref()
             }
             Change::TaskEnabled { id, after, .. } => crate::tasks::get(id)?.enabled == *after,
             Change::ServiceStart { id, after, .. } => crate::services::get(id)?.start == *after,
@@ -332,7 +343,7 @@ mod platform {
     pub fn revert(change: &Change) -> AppResult<()> {
         match change {
             Change::RegistryValue { at, name, before, .. } => {
-                let (h, v) = (hive(at.hive), view(at.view));
+                let (h, v) = at.hive_view();
                 match before {
                     Some(data) => winreg::write_raw(h, &at.key, v, name, data),
                     None => winreg::delete_value(h, &at.key, v, name),
@@ -340,7 +351,7 @@ mod platform {
                 .map_err(|code| registry_error(at, code))
             }
             Change::RegistryKey { at, before, .. } => {
-                let (h, v) = (hive(at.hive), view(at.view));
+                let (h, v) = at.hive_view();
                 // Remove what is there now, so the key comes back exactly as it was.
                 winreg::delete_tree(h, &at.key, v).map_err(|code| registry_error(at, code))?;
                 match before {

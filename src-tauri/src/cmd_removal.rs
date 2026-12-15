@@ -7,7 +7,9 @@
 //! - turning a scheduled task on or off (`tasks::set_enabled`, the task's Enabled flag);
 //! - making a service start automatically or manually (`services::set_automatic`);
 //! - starting an app's own uninstaller (`uninstall`, from an app id);
-//! - undoing a recorded change (`changes::undo`) and making a restore point (`restore`).
+//! - undoing a recorded change (`changes::undo`) and making a restore point (`restore`);
+//! - removing what an uninstalled app left behind (`leftovers`, from item ids of the last
+//!   search, which the app keeps).
 //!
 //! Startup, task and service changes are recorded in the change history (`changes.rs`) with
 //! what they replaced, so each can be undone.
@@ -23,6 +25,7 @@ use crate::clean::{self, CleanProgress, CleanReport};
 use crate::commands::{AppState, blocking};
 use crate::db;
 use crate::error::{AppError, AppResult};
+use crate::leftovers::{self, LeftoverRemoval, LeftoverScan, UninstalledApp};
 use crate::removal::{self, LogEntry, RemovalMode, RemovalPlan, RemovalReport};
 use crate::restore::{self, RestorePoint};
 use crate::safety;
@@ -332,7 +335,15 @@ pub async fn uninstall_app(
                     let _ = app_handle.emit(uninstall::EVENT, event);
                 },
                 move |app, removed, _| {
-                    if let Err(e) = db::open(&db_path).and_then(|conn| uninstall::log(&conn, app, removed, None)) {
+                    let saved = db::open(&db_path).and_then(|conn| {
+                        uninstall::log(&conn, app, removed, None)?;
+                        // What Sift knew about the app, for the leftover search.
+                        if removed {
+                            leftovers::remember(&conn, &leftovers::Trace::from(app))?;
+                        }
+                        Ok(())
+                    });
+                    if let Err(e) = saved {
                         tracing::warn!(error = %e, "could not write the removal log");
                     }
                 },
@@ -348,6 +359,84 @@ pub async fn uninstall_app(
         Ok(UninstallStarted { name, command, package: false })
     })
     .await
+}
+
+/// Apps Sift uninstalled that are still gone, newest first, for the leftover search.
+#[tauri::command]
+pub async fn recent_uninstalls(state: State<'_, AppState>) -> AppResult<Vec<UninstalledApp>> {
+    let db_path = state.db_path.clone();
+    blocking(move || {
+        let recent = leftovers::recent(&db::open(&db_path)?, 50)?;
+        Ok(recent
+            .into_iter()
+            .filter(|(_, t)| !apps::still_installed(&t.id))
+            .map(|(at_ms, t)| UninstalledApp { id: t.id, name: t.name, publisher: t.publisher, at_ms })
+            .collect())
+    })
+    .await
+}
+
+/// Look for what an app left behind: one Sift uninstalled, or a listed app whose
+/// uninstaller is missing. The results are kept for `remove_leftovers`.
+#[tauri::command]
+pub async fn find_leftovers(state: State<'_, AppState>, id: String) -> AppResult<LeftoverScan> {
+    let db_path = state.db_path.clone();
+    let keep = state.leftovers.clone();
+    blocking(move || {
+        let session = leftovers::search(&db::open(&db_path)?, &id)?;
+        let scan = LeftoverScan::from(&session);
+        if let Ok(mut k) = keep.lock() {
+            *k = Some(session);
+        }
+        Ok(scan)
+    })
+    .await
+}
+
+/// Remove items from the last leftover search, by id. Files go to the Recycle Bin;
+/// registry entries are saved in the change history first.
+#[tauri::command]
+pub async fn remove_leftovers(
+    state: State<'_, AppState>,
+    window: WebviewWindow,
+    ids: Vec<u32>,
+    acknowledge_review: bool,
+    restore_point: bool,
+) -> AppResult<LeftoverRemoval> {
+    ensure_idle(&state)?;
+    let session = state
+        .leftovers
+        .lock()
+        .ok()
+        .and_then(|s| s.clone())
+        .ok_or_else(|| AppError::InvalidInput("Search for leftovers again, then try again.".into()))?;
+    let db_path = state.db_path.clone();
+    let keep = state.leftovers.clone();
+    let busy = state.removal_busy.clone();
+    if busy.swap(true, Ordering::SeqCst) {
+        return Err(AppError::InvalidInput("Sift is already removing something. Wait for it to finish.".into()));
+    }
+    let _guard = BusyGuard(busy);
+    #[cfg(windows)]
+    {
+        let owner = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+        let report = removal::with_sta(move || {
+            let conn = db::open(&db_path)?;
+            let places = leftovers::Places::current();
+            let installed = apps::list();
+            leftovers::remove(&conn, &session, &ids, acknowledge_review, restore_point, &removal::RecycleBin { owner }, &places, &installed)
+        })??;
+        // Ids belong to that search; a new search is needed for anything left.
+        if let Ok(mut k) = keep.lock() {
+            *k = None;
+        }
+        Ok(report)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, session, db_path, keep, ids, acknowledge_review, restore_point);
+        Err(AppError::InvalidInput("Leftovers can only be removed on Windows.".into()))
+    }
 }
 
 struct BusyGuard(Arc<AtomicBool>);

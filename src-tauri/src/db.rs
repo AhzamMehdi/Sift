@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS removal_log (
 );
 "#;
 
-/// Change history (changes.rs). New tables only, so the schema version stays at 3: builds
+/// Change history (changes.rs) and uninstalled apps (leftovers.rs). New tables only, so the schema version stays at 3: builds
 /// before 0.1.2 open the same database and ignore them. Kept when scan history is cleared.
 const SCHEMA_CHANGES: &str = r#"
 CREATE TABLE IF NOT EXISTS change_sets (
@@ -107,6 +107,13 @@ CREATE TABLE IF NOT EXISTS changes (
     detail  TEXT    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_changes_set ON changes(set_id);
+
+-- Apps Sift uninstalled: what it knew about each (leftovers.rs Trace), for the leftover search.
+CREATE TABLE IF NOT EXISTS uninstalled_apps (
+    id      TEXT    PRIMARY KEY,
+    at_ms   INTEGER NOT NULL,
+    detail  TEXT    NOT NULL
+);
 "#;
 
 pub fn open(path: &Path) -> AppResult<Connection> {

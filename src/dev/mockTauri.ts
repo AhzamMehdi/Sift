@@ -116,7 +116,7 @@ const junk: JunkReport = {
 const app = (name: string, publisher: string, size: number, level: "safe" | "review" = "safe"): InstalledApp => ({
   id: name, name, publisher, version: "1.0", installedMs: now - Math.floor(Math.random() * 300) * day, installedFromKeyTime: false,
   estimatedSize: size, measuredSize: null, measuredEntryId: null, measuredScanId: null, installLocation: `C:\\Program Files\\${name}`,
-  uninstallCommand: `"C:\\Program Files\\${name}\\uninstall.exe"`, modifyAvailable: false, windowsInstaller: false, scope: "allUsers",
+  uninstallCommand: `"C:\\Program Files\\${name}\\uninstall.exe"`, uninstallerMissing: false, modifyAvailable: false, windowsInstaller: false, scope: "allUsers",
   architecture: "64-bit", registryKey: "", displayIcon: null, helpLink: null, aboutUrl: null, comments: null, hiddenReason: null,
   safety: level === "safe" ? safe("A standard app with its own uninstaller.") : review("Shared runtime. Other programs may need it."),
   source: "desktop", packageFullName: null, packageFamilyName: null, dataLocation: null, dataSize: null,
@@ -131,7 +131,7 @@ const storeApp = (name: string, publisher: string, files: number, data: number):
     safety: safe("A Microsoft Store app. Uninstalling it removes it and its data for your account; you can get it again from the Store."),
   };
 };
-const apps = [app("Steam", "Valve", 28 * GB), app("Adobe Photoshop", "Adobe", 4.1 * GB), app("Spotify", "Spotify AB", 480 * MB), app("Discord", "Discord Inc.", 390 * MB), app("Visual Studio Code", "Microsoft", 380 * MB), app("Microsoft Visual C++ 2022 Redistributable", "Microsoft", 25 * MB, "review"), app("VORP", "VORP", 120 * MB), app("Zoom", "Zoom Video", 290 * MB), storeApp("WhatsApp", "WhatsApp Inc.", 310 * MB, 1.2 * GB), storeApp("Windows Calculator", "Microsoft Corporation", 28 * MB, 2 * MB)];
+const apps = [{ ...app("Old Game Launcher", "Gamey Ltd", 210 * MB), uninstallerMissing: true }, app("Steam", "Valve", 28 * GB), app("Adobe Photoshop", "Adobe", 4.1 * GB), app("Spotify", "Spotify AB", 480 * MB), app("Discord", "Discord Inc.", 390 * MB), app("Visual Studio Code", "Microsoft", 380 * MB), app("Microsoft Visual C++ 2022 Redistributable", "Microsoft", 25 * MB, "review"), app("VORP", "VORP", 120 * MB), app("Zoom", "Zoom Video", 290 * MB), storeApp("WhatsApp", "WhatsApp Inc.", 310 * MB, 1.2 * GB), storeApp("Windows Calculator", "Microsoft Corporation", 28 * MB, 2 * MB)];
 
 const start = (name: string, publisher: string, enabled: boolean, level: "safe" | "review" | "protected" = "safe"): StartupItem => ({
   id: name, name, entryName: name, command: `"C:\\Program Files\\${name}\\${name}.exe" --background`, targetPath: null, targetExists: false,
@@ -233,6 +233,41 @@ const handlers: Record<string, (a: any) => unknown> = {
     });
     return { item: startup.find((s) => s.id === a.id), changeId };
   },
+  recent_uninstalls: () => [
+    { id: "HKLM|64|Figma", name: "Figma", publisher: "Figma, Inc.", atMs: now - 2 * 3600_000 },
+    { id: "HKLM|64|Zoom", name: "Zoom Workplace", publisher: "Zoom Communications", atMs: now - 3 * day },
+  ],
+  find_leftovers: async (a) => {
+    await new Promise((r) => setTimeout(r, 900));
+    const name: string = a.id.includes("|") ? a.id.split("|")[2] : a.id;
+    const item = (id: number, kind: string, location: string, level: string, reason: string, size: number | null = null, needsAdmin = false) => ({ id, kind, location, level, reason, size, needsAdmin });
+    return {
+      appId: a.id,
+      name,
+      forced: a.id === "Old Game Launcher",
+      items: [
+        item(1, "folder", `C:\\Program Files\\${name}`, "safe", "The app's own folder, as Windows recorded it. Its uninstaller left it behind.", 84 * MB, true),
+        item(2, "folder", `C:\\Users\\Aditya\\AppData\\Roaming\\${name}`, "review", "Named after the app. Check that nothing else you use keeps files here; settings and saved data go with it.", 312 * MB),
+        item(3, "folder", `C:\\Users\\Aditya\\AppData\\Local\\${name}\\Cache`, "review", "Named after the app, in its publisher's folder. Settings and saved data go with it.", 1.2 * GB),
+        item(4, "shortcut", `C:\\Users\\Aditya\\Desktop\\${name}.lnk`, "safe", "Opens a program in the app's folder.", 2048),
+        item(5, "registryKey", `HKCU\\Software\\${name}\\${name}`, "safe", "The app's settings, in its publisher's key."),
+        item(6, "registryKey", `HKLM\\Software\\Classes\\${name.replace(/\W/g, "")}.File`, "safe", "A file type or link handler that opens the app's program.", null, true),
+        item(7, "registryValue", `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\${name}`, "safe", "Starts a program from the app's folder when you sign in."),
+      ],
+    };
+  },
+  remove_leftovers: async (a) => {
+    await new Promise((r) => setTimeout(r, 700));
+    const ids: number[] = a.ids;
+    const id = mockChange("uninstall", "Removed what the app left behind", "Removed HKCU\\Software\\… (3 values, 0 subkeys; saved for Undo)", () => undefined);
+    return {
+      results: ids.map((i) => (i === 1 ? { id: i, outcome: "failed", message: "Needs administrator rights. Restart Sift as administrator, then try again." } : { id: i, outcome: "removed", message: null })),
+      changeId: id,
+      restorePoint: null,
+      recycledBytes: 314 * MB,
+      alsoRemoved: [],
+    };
+  },
   list_changes: () => changeSets.map(({ undo: _, ...c }) => c),
   undo_change: (a) => {
     const c = changeSets.find((x) => x.id === a.id);
@@ -253,9 +288,37 @@ const handlers: Record<string, (a: any) => unknown> = {
   locate_path: () => null,
 };
 
+// Events: listen() hands over a callback id; emit() calls every listener of an event.
 let cb = 1;
+const callbacks = new Map<number, (e: any) => void>();
+const listeners = new Map<string, number[]>();
+function emit(event: string, payload: unknown) {
+  for (const id of listeners.get(event) ?? []) callbacks.get(id)?.({ event, id, payload });
+}
+Object.assign(handlers, {
+  "plugin:event|listen": (a: any) => {
+    listeners.set(a.event, [...(listeners.get(a.event) ?? []), a.handler]);
+    return a.handler;
+  },
+  "plugin:event|unlisten": () => undefined,
+  uninstall_app: (a: any) => {
+    const app = apps.find((x) => x.id === a.id);
+    if (!app) throw { code: "not_found", message: "That app is no longer installed." };
+    // The uninstaller "runs" for a moment, then the app is gone.
+    setTimeout(() => {
+      apps.splice(apps.indexOf(app), 1);
+      emit("app-uninstall", { id: app.id, name: app.name, phase: "removed", message: null, leftovers: app.source === "desktop" });
+    }, 1500);
+    return { name: app.name, command: app.uninstallCommand ?? app.packageFullName ?? "", package: app.source !== "desktop" };
+  },
+});
+
 (window as any).__TAURI_INTERNALS__ = {
-  transformCallback: () => cb++,
+  transformCallback: (f: (e: any) => void) => {
+    const id = cb++;
+    callbacks.set(id, f);
+    return id;
+  },
   invoke: async (cmd: string, args: any) => {
     const h = handlers[cmd];
     if (!h) return null; // window/shell commands: nothing to do in a browser

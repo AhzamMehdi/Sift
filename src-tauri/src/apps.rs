@@ -46,6 +46,8 @@ pub struct InstalledApp {
     pub measured_scan_id: Option<i64>,
     pub install_location: Option<String>,
     pub uninstall_command: Option<String>,
+    /// Its uninstaller is missing, so Sift offers to remove what's left of it instead.
+    pub uninstaller_missing: bool,
     pub modify_available: bool,
     pub windows_installer: bool,
     pub scope: String,
@@ -269,6 +271,7 @@ fn desktop_apps() -> Vec<InstalledApp> {
                 measured_scan_id: None,
                 install_location: install_location.filter(|s| !s.is_empty()),
                 uninstall_command: uninstall,
+                uninstaller_missing: false,
                 modify_available: k.dword("NoModify") != Some(1) && k.string("ModifyPath").is_some(),
                 windows_installer: k.dword("WindowsInstaller") == Some(1),
                 scope: scope.to_string(),
@@ -293,6 +296,10 @@ fn desktop_apps() -> Vec<InstalledApp> {
                 data_size: None,
             });
         }
+    }
+    let dirs = crate::uninstall::program_dirs();
+    for a in &mut apps {
+        a.uninstaller_missing = crate::uninstall::uninstaller_missing(a, &crate::uninstall::program_exists, &dirs);
     }
     apps
 }

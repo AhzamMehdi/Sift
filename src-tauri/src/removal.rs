@@ -244,8 +244,8 @@ struct Context {
 
 /// What a fresh read-only walk of a folder found.
 #[derive(Debug, Default)]
-struct Walk {
-    bytes: u64,
+pub(crate) struct Walk {
+    pub(crate) bytes: u64,
     files: u64,
     dirs: u64,
     newest_ms: i64,
@@ -254,7 +254,7 @@ struct Walk {
 
 /// Walk a folder without following links, using the same directory-listing metadata the
 /// scanner records (so unchanged contents give identical totals).
-fn walk(dir: &Path) -> Walk {
+pub(crate) fn walk(dir: &Path) -> Walk {
     let mut w = Walk::default();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {

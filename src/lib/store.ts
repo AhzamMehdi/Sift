@@ -104,6 +104,7 @@ export type DialogId =
   | "closeToTray"
   | "changes"
   | "restorePoint"
+  | "leftovers"
   | null;
 
 /** A button in the notice bar, such as Undo. */
@@ -163,6 +164,8 @@ export interface AppState {
   removal: { entryIds: number[]; mode: RemovalMode } | null;
   /** Apps whose uninstaller Sift started and is still watching. */
   uninstalling: string[];
+  /** App whose leftovers the Leftovers dialog shows; null shows recent uninstalls. */
+  leftoversFor: string | null;
 }
 
 const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -197,6 +200,7 @@ let state: AppState = {
   update: null,
   removal: null,
   uninstalling: [],
+  leftoversFor: null,
 };
 
 const listeners = new Set<() => void>();
@@ -381,11 +385,12 @@ function listenForUninstalls() {
   if (uninstallListening) return;
   uninstallListening = true;
   listen<UninstallEvent>("app-uninstall", (e) => {
-    const { id, name, phase, message } = e.payload;
+    const { id, name, phase, message, leftovers } = e.payload;
     void loadApps();
     if (phase === "exited") return;
     setState({ uninstalling: state.uninstalling.filter((x) => x !== id) });
-    if (phase === "removed") notify("info", `${name} was uninstalled.`);
+    if (phase === "removed")
+      notify("info", `${name} was uninstalled.`, leftovers ? { label: "Look for leftovers", run: () => openLeftovers(id) } : undefined);
     else if (message) notify("error", `${name} wasn't uninstalled. ${message}`);
   }).catch(() => {
     uninstallListening = false;
@@ -478,8 +483,14 @@ async function undoFromNotice(id: number) {
   }
 }
 
+/** Open the Leftovers dialog for an app, or with null for the list of recent uninstalls. */
+export function openLeftovers(appId: string | null) {
+  setState({ dialog: "leftovers", leftoversFor: appId });
+}
+
 /** Refresh the list an undone change belongs to. */
 export function afterUndo(area: ChangeArea | null) {
+  if (area === "uninstall") void loadApps();
   if (area === "startup") void loadStartup();
   if (area === "tasks") void loadTasks();
   if (area === "services") void loadServices();

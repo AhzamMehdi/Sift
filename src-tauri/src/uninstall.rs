@@ -86,6 +86,8 @@ pub struct UninstallEvent {
     pub phase: Phase,
     /// Why the app is still installed, when Windows said.
     pub message: Option<String>,
+    /// Sift can look for what the uninstaller left behind (a desktop app that is gone).
+    pub leftovers: bool,
 }
 
 /// A Windows Installer product code such as `{8A69D345-D564-463C-AFF1-A69D9E530F96}`.
@@ -97,7 +99,7 @@ pub fn is_product_code(s: &str) -> bool {
         && b[1..37].iter().enumerate().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { *c == b'-' } else { c.is_ascii_hexdigit() })
 }
 
-fn is_sift(app: &InstalledApp) -> bool {
+pub(crate) fn is_sift(app: &InstalledApp) -> bool {
     if app.name.eq_ignore_ascii_case("Sift") {
         return true;
     }
@@ -184,6 +186,12 @@ pub fn plan(app: &InstalledApp, acknowledge_review: bool, exists: &dyn Fn(&Path)
         arguments = format!("/x{}", &arguments[2..]);
     }
     Ok(Plan { program, arguments })
+}
+
+/// A desktop app Sift would uninstall but can't, because its uninstaller is missing or
+/// unreadable: Sift can remove what's left of it instead (`leftovers`).
+pub fn uninstaller_missing(app: &InstalledApp, exists: &dyn Fn(&Path) -> bool, dirs: &[PathBuf]) -> bool {
+    app.package_full_name.is_none() && app.safety.level != SafetyLevel::Protected && !is_sift(app) && plan(app, true, exists, dirs).is_err()
 }
 
 /// Start the uninstaller. Returns its process handle (0 if Windows didn't give one).
@@ -294,7 +302,7 @@ pub fn watch(
     done: impl FnOnce() + Send + 'static,
 ) {
     let spawned = std::thread::Builder::new().name("sift-uninstall-watch".into()).spawn(move || {
-        let event = |phase| UninstallEvent { id: app.id.clone(), name: app.name.clone(), phase, message: None };
+        let event = |phase| UninstallEvent { id: app.id.clone(), name: app.name.clone(), phase, message: None, leftovers: phase == Phase::Removed };
         let removed = watch_loop(|| apps::still_installed(&app.id), || process_exited(&mut process), || notify(event(Phase::Exited)), WATCH_INTERVAL, WATCH_LIMIT);
         tracing::info!(app = %app.name, removed, "uninstall watch finished");
         log(&app, removed, None);
@@ -329,7 +337,7 @@ pub fn remove_package(
         tracing::info!(app = %app.name, removed, error = ?message, "package removal finished");
         log(&app, removed, message.as_deref());
         let phase = if removed { Phase::Removed } else { Phase::StillInstalled };
-        notify(UninstallEvent { id: app.id.clone(), name: app.name.clone(), phase, message });
+        notify(UninstallEvent { id: app.id.clone(), name: app.name.clone(), phase, message, leftovers: false });
         done();
     });
     if let Err(e) = spawned {

@@ -21,6 +21,7 @@ fn app(id: &str, level: SafetyLevel, uninstall: Option<&str>, msi: bool) -> Inst
         measured_scan_id: None,
         install_location: Some(r"C:\Program Files\Example".into()),
         uninstall_command: uninstall.map(String::from),
+        uninstaller_missing: false,
         modify_available: false,
         windows_installer: msi,
         scope: "allUsers".into(),

@@ -82,7 +82,7 @@ pub fn known() -> &'static Known {
     })
 }
 
-fn under(path: &str, base: &str) -> bool {
+pub(crate) fn under(path: &str, base: &str) -> bool {
     !base.is_empty() && (path == base || (path.starts_with(base) && path.as_bytes().get(base.len()) == Some(&b'\\')))
 }
 

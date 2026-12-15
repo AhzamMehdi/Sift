@@ -238,6 +238,7 @@ mod win {
             measured_scan_id: None,
             install_location,
             uninstall_command: None,
+            uninstaller_missing: false,
             modify_available: false,
             windows_installer: false,
             scope: "currentUser".into(),

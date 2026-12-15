@@ -200,6 +200,8 @@ export interface InstalledApp {
   measuredScanId: number | null;
   installLocation: string | null;
   uninstallCommand: string | null;
+  /** Its uninstaller is missing: Sift offers to remove what's left of it instead. */
+  uninstallerMissing: boolean;
   modifyAvailable: boolean;
   windowsInstaller: boolean;
   scope: "allUsers" | "currentUser";
@@ -283,6 +285,8 @@ export interface UninstallEvent {
   phase: "exited" | "removed" | "stillInstalled";
   /** Why the app is still installed, when Windows said (packages). */
   message: string | null;
+  /** Sift can look for what the uninstaller left behind. */
+  leftovers: boolean;
 }
 
 // Junk cleaning (src-tauri/src/clean.rs).
@@ -495,7 +499,7 @@ export interface Changed<T> {
 }
 
 /** Which part of Sift made a change (src-tauri/src/changes.rs). */
-export type ChangeArea = "startup" | "tasks" | "services";
+export type ChangeArea = "startup" | "tasks" | "services" | "uninstall";
 
 export interface ChangeSetInfo {
   id: number;
@@ -513,3 +517,50 @@ export interface ChangeSetInfo {
 export type UndoOutcome = { status: "done"; area: ChangeArea | null; title: string } | { status: "changedSince"; lines: string[] };
 
 export type RestorePoint = { status: "created"; sequence: number } | { status: "off" };
+
+/** What an uninstalled app left behind (src-tauri/src/leftovers.rs). */
+export type LeftoverKind = "folder" | "shortcut" | "registryKey" | "registryValue";
+
+export interface Leftover {
+  id: number;
+  kind: LeftoverKind;
+  location: string;
+  /** Bytes, for folders and shortcuts. */
+  size: number | null;
+  /** "safe" or "review"; Protected items are never offered. */
+  level: SafetyLevel;
+  reason: string;
+  /** Removing it needs administrator rights. */
+  needsAdmin: boolean;
+}
+
+export interface LeftoverScan {
+  appId: string;
+  name: string;
+  /** The app is still listed because its uninstaller is missing. */
+  forced: boolean;
+  items: Leftover[];
+}
+
+export interface LeftoverResult {
+  id: number;
+  outcome: "removed" | "skipped" | "failed";
+  message: string | null;
+}
+
+export interface LeftoverRemoval {
+  results: LeftoverResult[];
+  /** Change history entry for the registry part, for Undo. */
+  changeId: number | null;
+  restorePoint: number | null;
+  recycledBytes: number;
+  /** Publisher folders and keys left empty and removed too. */
+  alsoRemoved: string[];
+}
+
+export interface UninstalledApp {
+  id: string;
+  name: string;
+  publisher: string | null;
+  atMs: number;
+}

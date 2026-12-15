@@ -11,6 +11,7 @@ mod dupes;
 mod error;
 mod junk;
 mod launch;
+mod leftovers;
 mod model;
 mod packages;
 mod platform;
@@ -168,6 +169,9 @@ pub fn run() {
             cmd_removal::undo_change,
             cmd_removal::create_restore_point,
             cmd_removal::open_system_protection,
+            cmd_removal::recent_uninstalls,
+            cmd_removal::find_leftovers,
+            cmd_removal::remove_leftovers,
             cmd_removal::uninstall_app,
             tray::set_tray_settings,
             tray::hide_to_tray,

@@ -39,6 +39,8 @@ pub struct AppState {
     pub uninstall_watch: Arc<Mutex<std::collections::HashSet<String>>>,
     /// Size of each package's files, by package full name (`packages::measure`).
     pub package_sizes: Arc<Mutex<std::collections::HashMap<String, u64>>>,
+    /// The last leftover search, which `remove_leftovers` acts on by item id.
+    pub leftovers: Arc<Mutex<Option<crate::leftovers::Session>>>,
 }
 
 impl AppState {
@@ -56,6 +58,7 @@ impl AppState {
             clean_cancel: Arc::new(AtomicBool::new(false)),
             uninstall_watch: Arc::new(Mutex::new(std::collections::HashSet::new())),
             package_sizes: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            leftovers: Arc::new(Mutex::new(None)),
         }
     }
 

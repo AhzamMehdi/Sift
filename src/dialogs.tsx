@@ -12,6 +12,7 @@ import { Dialog, ProgressBar, PropRow } from "./win/Controls";
 import { G, Glyph, SafetyIndicator } from "./win/Glyph";
 import { reveal } from "./tabs/shared";
 import { SignInDialog } from "./SignIn";
+import { LeftoversDialog } from "./LeftoversDialog";
 
 const close = () => setState({ dialog: null });
 
@@ -27,6 +28,7 @@ export function DialogHost() {
   if (dialog === "closeToTray") return <CloseDialog />;
   if (dialog === "changes") return <ChangeHistoryDialog />;
   if (dialog === "restorePoint") return <RestorePointDialog />;
+  if (dialog === "leftovers") return <LeftoversDialog />;
   return null;
 }
 
@@ -34,6 +36,7 @@ const AREA: Record<ChangeArea, { label: string; g: string }> = {
   startup: { label: "Startup apps", g: G.startup },
   tasks: { label: "Scheduled tasks", g: G.calendar },
   services: { label: "Services", g: G.services },
+  uninstall: { label: "Leftovers", g: G.broom },
 };
 
 /** File > Change history: changes Sift made to Windows settings, each with Undo. */

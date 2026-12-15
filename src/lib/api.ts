@@ -9,6 +9,9 @@ import type {
   AppError,
   Changed,
   ChangeSetInfo,
+  LeftoverRemoval,
+  LeftoverScan,
+  UninstalledApp,
   CloseAction,
   RestorePoint,
   UndoOutcome,
@@ -166,6 +169,11 @@ export const api = {
   undoChange: (id: number, force: boolean) => invoke<UndoOutcome>("undo_change", { id, force }),
   createRestorePoint: () => invoke<RestorePoint>("create_restore_point"),
   openSystemProtection: () => invoke<void>("open_system_protection"),
+  // Leftovers after an uninstall (src-tauri/src/leftovers.rs). Removal names items by id only.
+  recentUninstalls: () => invoke<UninstalledApp[]>("recent_uninstalls"),
+  findLeftovers: (id: string) => invoke<LeftoverScan>("find_leftovers", { id }),
+  removeLeftovers: (ids: number[], acknowledgeReview: boolean, restorePoint: boolean) =>
+    invoke<LeftoverRemoval>("remove_leftovers", { ids, acknowledgeReview, restorePoint }),
   /** Starts the app's own uninstaller; progress arrives as "app-uninstall" events. */
   uninstallApp: (id: string, acknowledgeReview: boolean) => invoke<UninstallStarted>("uninstall_app", { id, acknowledgeReview }),
 };

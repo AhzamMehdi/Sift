@@ -174,8 +174,8 @@ confirmation. Changing how a service starts always needs administrator rights.
 
 ## Change history and restore points
 
-Every change Sift makes to a Windows setting (a startup app, a scheduled task, a service)
-is recorded with what it replaced (`src-tauri/src/changes.rs`), so it can be undone:
+Every change Sift makes to a Windows setting (a startup app, a scheduled task, a service,
+registry entries an uninstalled app left behind) is recorded with what it replaced (`src-tauri/src/changes.rs`), so it can be undone:
 
 - **Undo** appears in the message after each change, and **File > Change history** lists
   every change, newest first, each with Undo.
@@ -188,8 +188,8 @@ is recorded with what it replaced (`src-tauri/src/changes.rs`), so it can be und
 - The history is kept in Sift's database, separately from scans: clearing scan history
   doesn't remove it. Older versions of Sift open the same database and ignore it.
 - Whole registry keys can be saved, deleted and put back with all their values and subkeys
-  (`winreg.rs`). Nothing uses this yet; it is there for leftover cleanup after uninstalling
-  and for system tweaks.
+  (`winreg.rs`). Leftover cleanup after uninstalling uses this: a key is only deleted once
+  all of it has been read.
 
 **Tools > Create a restore point** asks Windows' System Restore for a restore point
 (`src-tauri/src/restore.rs`). It needs administrator rights and System Protection turned
@@ -224,6 +224,53 @@ Apps does; Sift never deletes an app's files or registry entries itself
 - Sift then checks every 2 seconds, for up to an hour, whether the app's registry entry is
   gone (many uninstallers hand over to a copy of themselves and exit at once, so the first
   process ending proves nothing). The outcome goes into File > Removal history.
+
+### Leftovers
+
+Uninstallers often leave folders, shortcuts and registry entries behind. When an app's
+uninstaller finishes, the message offers **Look for leftovers**; **Leftovers…** on the
+Installed Apps toolbar lists the last 50 apps uninstalled with Sift
+(`src-tauri/src/leftovers.rs`). Sift keeps the app's name, publisher, folder and commands
+when it uninstalls it, because after that Windows no longer has them.
+
+What Sift looks for, and how it rates it:
+
+- **Generally safe:** the app's own folder as Windows recorded it (its install folder, or the
+  folder its uninstaller or icon was in); shortcuts that open a program in that folder; a
+  Start menu folder holding only such shortcuts; `Software\<publisher>\<app>` registry keys;
+  sign-in (Run) entries, App Paths entries, file types, link protocols and COM classes that
+  start the app's program; for file types, only when they're named after the app or its program.
+- **Review first:** a folder in Program Files, AppData or ProgramData named after the app
+  (settings and saved data go with it), `Software\<app>` keys, file types that start the app
+  but aren't named after it, and shortcuts named after the app whose program is gone.
+- Never offered: anything under Windows, Windows' own folders in AppData and ProgramData,
+  shared folders (Common Files, Package Cache, Installer, WindowsApps…), folders another
+  installed app was installed in or is named after, Protected locations, symbolic links and
+  junctions, Windows' own file types and protocols (`http`, `xmlfile`, `ms-*`…), and any
+  registry key outside the shapes above. Names too general to mean one app ("Update",
+  "Tools", "CLI") are not used, and an app named after its publisher ("Microsoft") never
+  matches the publisher's other folders.
+
+Nothing is preselected that is rated Review first, and removing those needs a confirmation.
+Folders and shortcuts go to the Recycle Bin. Registry keys and values are saved first and
+recorded in File > Change history, so **Undo** puts them back. A publisher folder or key
+left empty is removed too. Before removing, every item is checked again: it must still be
+there, still match the rules, and the app must not have been installed again. Items in
+Program Files, ProgramData or HKLM need administrator rights; with them, Sift can create a
+restore point first.
+
+An app whose uninstaller is missing (its uninstall command points to a file that is gone)
+shows **Remove what's left…** in place of Uninstall. That runs the same search, and also
+offers the app's entry in the Uninstall registry key, so it leaves the list of installed
+apps.
+
+Opt-in, read-only check that searches for every installed app's leftovers as if it had
+just been uninstalled (nothing is removed; set `SIFT_DRY_RUN` to a name to look at one app):
+
+```sh
+cd src-tauri
+cargo test leftovers::tests::dry_run -- --ignored --nocapture
+```
 
 ### Microsoft Store apps
 
@@ -356,6 +403,7 @@ src-tauri/src/
   changes.rs     change history: what each change replaced, undo with a changed-since check
   restore.rs     Windows restore points (System Restore), System Protection settings
   uninstall.rs   starts an app's own uninstaller and watches for the app to disappear
+  leftovers.rs   what uninstalled apps left behind: search, ratings, removal with undo
   safety.rs      rule-based safety guidance
   vorp.rs        VORP account sign-in, DPAPI-sealed session, usage summary (`vorp` feature)
   removal.rs     safe removal: re-checks, Recycle Bin or permanent, in-place scan update, log

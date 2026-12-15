@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { formatBytes, formatDay } from "../lib/format";
-import { copyText, loadApps, openContextMenu, openInAnalyzer, uninstallApp, useApp, setSelection } from "../lib/store";
+import { copyText, loadApps, openContextMenu, openInAnalyzer, openLeftovers, uninstallApp, useApp, setSelection } from "../lib/store";
 import type { AppSource, IconRequest, InstalledApp } from "../lib/types";
 import { Dialog, EmptyState, InfoBar, PropRow, SearchField, Splitter, ToolButton, ToolSep, usePaneWidth } from "../win/Controls";
 import { G, Glyph, SafetyIndicator, SafetyNote, ShellIcon } from "../win/Glyph";
@@ -61,7 +61,7 @@ type Show = "all" | "desktop" | "packages";
 /** Why Uninstall can't be used on this app, if it can't. */
 function cantUninstall(a: InstalledApp): string | null {
   if (a.safety.level === "protected") return `Sift doesn't uninstall this app. ${a.safety.reason}`;
-  if (isPackage(a)) return null;
+  if (isPackage(a) || a.uninstallerMissing) return null;
   if (!a.uninstallCommand && !a.windowsInstaller) return "No uninstaller is registered for this app, so it can't be uninstalled cleanly.";
   return null;
 }
@@ -76,7 +76,13 @@ export function AppsTab() {
   const [width, dragWidth] = usePaneWidth(320);
   const uninstalling = useApp((s) => s.uninstalling);
   const [confirm, setConfirm] = useState<InstalledApp | null>(null);
-  const askUninstall = (a: InstalledApp) => !cantUninstall(a) && setConfirm(a);
+  /** Uninstall, or for an app whose uninstaller is missing, remove what's left of it. */
+  const askUninstall = (a: InstalledApp) => {
+    if (cantUninstall(a)) return;
+    if (a.uninstallerMissing) openLeftovers(a.id);
+    else setConfirm(a);
+  };
+  const uninstallLabel = (a: InstalledApp | null) => (a?.uninstallerMissing ? "Remove what's left…" : "Uninstall…");
 
   useEffect(() => {
     if (!apps.data && !apps.loading) void loadApps();
@@ -130,7 +136,13 @@ export function AppsTab() {
   }, [sel]);
 
   const menu = (a: InstalledApp) => [
-    { label: "&Uninstall…", shortcut: "Del", disabled: !!cantUninstall(a), title: cantUninstall(a) ?? undefined, onClick: () => askUninstall(a) },
+    {
+      label: a.uninstallerMissing ? "&Remove what's left…" : "&Uninstall…",
+      shortcut: "Del",
+      disabled: !!cantUninstall(a),
+      title: cantUninstall(a) ?? undefined,
+      onClick: () => askUninstall(a),
+    },
     { separator: true as const },
     { label: "Open install &folder", disabled: !a.installLocation, onClick: () => openInstallFolder(a) },
     ...(isPackage(a)
@@ -183,8 +195,9 @@ export function AppsTab() {
     <>
       <TabToolbar>
         <span title={sel ? (cantUninstall(sel) ?? "") : ""} className="inline-flex">
-          <ToolButton glyph={G.delete} label="Uninstall…" onClick={() => sel && askUninstall(sel)} disabled={!sel || !!cantUninstall(sel)} />
+          <ToolButton glyph={G.delete} label={uninstallLabel(sel)} onClick={() => sel && askUninstall(sel)} disabled={!sel || !!cantUninstall(sel)} />
         </span>
+        <ToolButton glyph={G.broom} label="Leftovers…" onClick={() => openLeftovers(null)} title="Look for what uninstalled apps left behind" />
         <ToolSep />
         <ToolButton glyph={G.reveal} label="Open install folder" onClick={() => sel && openInstallFolder(sel)} disabled={!sel?.installLocation} />
         <ToolButton
@@ -257,6 +270,17 @@ function AppDetails({ app: a, running }: { app: InstalledApp; running: boolean }
         <div className="mb-3 flex gap-[7px]" style={{ color: "var(--text-2)" }}>
           <Glyph g={G.info} size={14} />
           <span>{isPackage(a) ? "Windows is removing this app. This list updates when it's gone." : "Its uninstaller is running. Follow its steps; this list updates when the app is gone."}</span>
+        </div>
+      )}
+      {a.uninstallerMissing && !running && (
+        <div className="mb-3 flex gap-[7px]" style={{ color: "var(--text-2)" }}>
+          <Glyph g={G.info} size={14} />
+          <span>
+            Its uninstaller is missing, so it can't be uninstalled the usual way.{" "}
+            <button type="button" className="link" onClick={() => openLeftovers(a.id)}>
+              Remove what's left…
+            </button>
+          </span>
         </div>
       )}
       <div className="flex items-center gap-3">
