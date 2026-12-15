@@ -144,7 +144,7 @@ const handlers: Record<string, (a: any) => unknown> = {
   vorp_session: () => ({ userId: "u1", username: "file_goblin", email: "goblin@example.com" }),
   vorp_report_usage: () => null,
   check_update: () => null,
-  get_system_info: () => ({ elevated: true, databasePath: "C:\\…\\sift.sqlite", version: "0.1.0" }),
+  get_system_info: () => ({ elevated: true, databasePath: "C:\\…\\sift.sqlite", version: "0.1.0", vorp: false }),
   get_system_details: () => ({ version: "0.1.0", elevated: true, osName: "Windows 11 Home", osBuild: "26200", computerName: "ADITYA-PC", webviewVersion: "131", databasePath: "", databaseBytes: 0, logDir: null }),
   list_drives: () => [
     { root: "C:\\", letter: "C", label: "Windows", filesystem: "NTFS", driveType: "fixed", totalBytes: 512 * GB, freeBytes: 118 * GB, usedBytes: 394 * GB, available: true, error: null },

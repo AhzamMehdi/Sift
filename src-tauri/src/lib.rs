@@ -20,7 +20,9 @@ mod shell;
 mod startup;
 mod tools;
 mod uninstall;
+#[cfg(feature = "vorp")]
 mod update;
+#[cfg(feature = "vorp")]
 mod vorp;
 #[cfg(windows)]
 mod winreg;
@@ -52,7 +54,7 @@ pub fn run() {
     let args = launch::args();
     launch::wait_for_previous(args.get(1..).unwrap_or_default());
     let launch_scan = launch::scan_request(args.get(1..).unwrap_or_default());
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // First: a second launch hands its arguments to the open window and exits here,
         // before anything else starts.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -62,9 +64,10 @@ pub fn run() {
                 let _ = app.emit(launch::SCAN_EVENT, path);
             }
         }))
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(update::UpdateState::default())
+        .plugin(tauri_plugin_dialog::init());
+    #[cfg(feature = "vorp")]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build()).manage(update::UpdateState::default());
+    builder
         .setup(move |app| {
             let log_dir = app.path().app_log_dir().ok();
             init_logging(log_dir.clone());
@@ -72,8 +75,9 @@ pub fn run() {
             let db_path = data_dir.join("sift.sqlite");
             db::init(&db_path)?;
             let elevated = platform::is_elevated();
-            tracing::info!(db = %db_path.display(), elevated, version = env!("CARGO_PKG_VERSION"), "Sift started");
+            tracing::info!(db = %db_path.display(), elevated, version = env!("CARGO_PKG_VERSION"), vorp = cfg!(feature = "vorp"), "Sift started");
             app.manage(commands::AppState::new(db_path, log_dir, elevated));
+            #[cfg(feature = "vorp")]
             app.manage(vorp::VorpState::load(data_dir.join("vorp-session.bin")));
             if let Some(path) = &launch_scan {
                 tracing::info!(%path, "started to scan a folder from File Explorer");
@@ -84,15 +88,25 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_system_info,
+            #[cfg(feature = "vorp")]
             vorp::vorp_session,
+            #[cfg(feature = "vorp")]
             vorp::vorp_sign_in,
+            #[cfg(feature = "vorp")]
             vorp::vorp_verify_2fa,
+            #[cfg(feature = "vorp")]
             vorp::vorp_request_code,
+            #[cfg(feature = "vorp")]
             vorp::vorp_verify_code,
+            #[cfg(feature = "vorp")]
             vorp::vorp_sign_out,
+            #[cfg(feature = "vorp")]
             vorp::vorp_report_usage,
+            #[cfg(feature = "vorp")]
             vorp::vorp_open_site,
+            #[cfg(feature = "vorp")]
             update::check_update,
+            #[cfg(feature = "vorp")]
             update::install_update,
             commands::list_drives,
             commands::list_scans,

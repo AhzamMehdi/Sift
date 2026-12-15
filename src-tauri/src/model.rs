@@ -337,6 +337,8 @@ pub struct SystemInfo {
     pub elevated: bool,
     pub database_path: String,
     pub version: String,
+    /// Built with the `vorp` feature: VORP sign-in and in-app updates are available.
+    pub vorp: bool,
 }
 
 /// Convert a Windows FILETIME (100ns ticks since 1601-01-01) to Unix milliseconds.

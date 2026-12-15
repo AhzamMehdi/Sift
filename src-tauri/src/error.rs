@@ -23,9 +23,11 @@ pub enum AppError {
     Internal(String),
 
     /// A VORP account request failed; the message is safe to show as is.
+    #[cfg(feature = "vorp")]
     #[error("{0}")]
     Vorp(String),
 
+    #[cfg(feature = "vorp")]
     #[error("Sign in to VORP to get updates.")]
     SignedOut,
 }
@@ -39,7 +41,9 @@ impl AppError {
             AppError::NotFound(_) => "not_found",
             AppError::ScanInProgress => "scan_in_progress",
             AppError::Internal(_) => "internal",
+            #[cfg(feature = "vorp")]
             AppError::Vorp(_) => "vorp",
+            #[cfg(feature = "vorp")]
             AppError::SignedOut => "signed_out",
         }
     }

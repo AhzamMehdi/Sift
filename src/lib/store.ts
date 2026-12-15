@@ -407,6 +407,9 @@ export async function initApp() {
   try {
     const [system, active] = await Promise.all([api.systemInfo(), api.activeScan()]);
     setState({ system });
+    // VORP sign-in and updates exist only in builds with the `vorp` feature.
+    if (system.vorp) void checkAccount();
+    else setState({ account: { status: "signedOut" } });
     if (active) {
       setState({ progress: active, runningScanId: active.scanId, runningRoot: active.rootPath });
       pollActive();
@@ -506,7 +509,7 @@ async function scanFinished(summary: ScanSummary) {
   setState({ scanId: summary.status === "failed" ? state.scanId : summary.id, dataVersion: state.dataVersion + 1 });
   // Installed-app sizes come from scans, so refresh them.
   void loadApps();
-  if (summary.status === "completed") void api.vorpReportUsage().catch(() => undefined);
+  if (summary.status === "completed" && state.account.status === "signedIn") void api.vorpReportUsage().catch(() => undefined);
   const [next, ...rest] = state.queue;
   if (next && summary.status !== "cancelled") {
     setState({ queue: rest });

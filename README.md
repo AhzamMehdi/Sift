@@ -14,12 +14,24 @@ you pick from a scan (safe removal), cleaning junk (Junk Cleaner), turning a sta
 or off (Startup), and uninstalling an app (Installed Apps: the app's own uninstaller, or
 Windows' package manager for Microsoft Store apps).
 
-## VORP account
+## VORP account (off for now)
 
-Sift is part of the VORP family. Signing in is optional: Sift works fully without an
-account, and File > Sign in to VORP links it to one (password, with the 2FA step if it's on,
-or a one-time code by email). The session token is kept encrypted with Windows DPAPI in the
-app data folder; File > Sign out deletes it.
+Sift is part of the VORP family. **Release builds don't include VORP yet:** they have no
+sign-in and no in-app updates, and Sift makes no network connections of its own. The code
+stays in the repo behind the Rust `vorp` feature, ready for when VORP's server answers
+Sift's routes (`/api/sift/update/...` and `/api/sift/usage`).
+
+To build or run with VORP, add the VORP config, which turns on the feature and the updater:
+
+```sh
+pnpm tauri dev --config src-tauri/tauri.vorp.conf.json
+pnpm tauri build --config src-tauri/tauri.vorp.conf.json   # also needs the updater signing key, see Updates
+```
+
+With VORP, signing in is optional: Sift works fully without an account, and File > Sign in
+to VORP links it to one (password, with the 2FA step if it's on, or a one-time code by
+email). The session token is kept encrypted with Windows DPAPI in the app data folder;
+File > Sign out deletes it.
 
 What Sift sends to VORP, only while signed in: the sign-in itself, and after each completed scan a small
 summary — app version, number of scans kept, total bytes of the latest scan of each
@@ -221,19 +233,22 @@ Releases are built by GitHub Actions (`.github/workflows/release.yml`) on Window
 To rebuild an existing tag, run the workflow by hand (Actions > Release > Run workflow).
 The installer is not code-signed yet, so SmartScreen warns on first run.
 
-## Updates (signed-in VORP users)
+## Updates (signed-in VORP users, VORP builds only)
 
-Updates are for signed-in VORP users: Sift asks `projectvorp.com/api/sift/update/...`
-with the user's VORP token (Help > Check for updates, and quietly after sign-in). Signed-out
-copies keep working, they just don't update. Every package is checked against the public key
-in `tauri.conf.json` before it is installed.
+Release builds have no updater yet (see VORP account above): people download new versions
+from the Releases page. In a VORP build, updates are for signed-in VORP users: Sift asks
+`projectvorp.com/api/sift/update/...` with the user's VORP token (Help > Check for updates,
+and quietly after sign-in). Signed-out copies keep working, they just don't update. Every
+package is checked against the public key in `src-tauri/tauri.vorp.conf.json` before it is
+installed.
 
-To release version X.Y.Z:
+To release version X.Y.Z through VORP:
 
 1. Bump `version` in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
-2. Build with the signing key (kept off the repo, e.g. `~/.tauri/sift-updater.key`; back it
-   up, a lost key means installed copies can never update again):
-   `TAURI_SIGNING_PRIVATE_KEY=~/.tauri/sift-updater.key TAURI_SIGNING_PRIVATE_KEY_PASSWORD= pnpm tauri build`
+2. Build with the VORP config and the signing key (kept off the repo, e.g.
+   `~/.tauri/sift-updater.key`; back it up, a lost key means installed copies can never
+   update again):
+   `TAURI_SIGNING_PRIVATE_KEY=~/.tauri/sift-updater.key TAURI_SIGNING_PRIVATE_KEY_PASSWORD= pnpm tauri build --config src-tauri/tauri.vorp.conf.json`
 3. Upload `Sift_X.Y.Z_x64-setup.exe` to a release tagged `sift-vX.Y.Z` in
    Project-VORP/vorp-releases, published with `--latest=false` so it never becomes VORP's
    latest release.
@@ -271,12 +286,12 @@ src-tauri/src/
   startup.rs     startup entries, .lnk parsing, version resources, enable/disable
   uninstall.rs   starts an app's own uninstaller and watches for the app to disappear
   safety.rs      rule-based safety guidance
-  vorp.rs        VORP account sign-in, DPAPI-sealed session, usage summary
+  vorp.rs        VORP account sign-in, DPAPI-sealed session, usage summary (`vorp` feature)
   removal.rs     safe removal: re-checks, Recycle Bin or permanent, in-place scan update, log
   launch.rs      command line: --scan from File Explorer, --after for the admin restart
   shell.rs       shell icons/type names (COM worker thread), Explorer, Properties, elevation
   winreg.rs      minimal registry wrapper; its one write is set_binary (StartupApproved)
-  update.rs      signed-in-only update check and install
+  update.rs      signed-in-only update check and install (`vorp` feature)
   cmd_*.rs, commands.rs   typed Tauri commands (no shell access for the UI)
 src/
   win/           Win32-style controls: menus, list view, treemap, dialogs, splitters

@@ -11,19 +11,25 @@ edition = "2024"
 name = "sift_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# VORP sign-in, the usage summary and in-app updates (src/vorp.rs, src/update.rs). Off by
+# default, so Sift makes no network connections of its own and doesn't need VORP's server.
+# Turn it on with `pnpm tauri dev|build --config src-tauri/tauri.vorp.conf.json`.
+vorp = ["dep:tauri-plugin-updater", "dep:ureq"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
-tauri-plugin-updater = "2"
+tauri-plugin-updater = { version = "2", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.42", features = ["bundled"] }
 thiserror = "2"
 tracing = "0.1"
-ureq = { version = "2", features = ["json"] }
+ureq = { version = "2", features = ["json"], optional = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tauri-plugin-single-instance = "2"
 

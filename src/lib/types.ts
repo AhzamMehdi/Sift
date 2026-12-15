@@ -166,6 +166,8 @@ export interface SystemInfo {
   elevated: boolean;
   databasePath: string;
   version: string;
+  /** Built with VORP sign-in and in-app updates (the Rust `vorp` feature). */
+  vorp: boolean;
 }
 
 export interface SystemDetails {

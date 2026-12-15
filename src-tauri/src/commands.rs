@@ -80,6 +80,7 @@ pub fn get_system_info(state: State<'_, AppState>) -> SystemInfo {
         elevated: state.elevated,
         database_path: state.db_path.to_string_lossy().into_owned(),
         version: env!("CARGO_PKG_VERSION").to_string(),
+        vorp: cfg!(feature = "vorp"),
     }
 }
 

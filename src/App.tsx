@@ -6,7 +6,6 @@ import { api, errorMessage } from "./lib/api";
 import { formatBytes, formatCount } from "./lib/format";
 import {
   TABS,
-  checkAccount,
   checkForUpdates,
   installUpdate,
   copyText,
@@ -81,6 +80,7 @@ function useMenus(): TopMenu[] {
   const scan = useApp((s) => s.scans.find((x) => x.id === s.scanId) ?? null);
   // Rebuilt when drives change so the Scan submenu is current.
   const drives = useApp((s) => s.drives);
+  const vorp = useApp((s) => s.system?.vorp ?? false);
   const account = useApp((s) => s.account);
   const username = account.status === "signedIn" ? account.user.username : null;
 
@@ -110,6 +110,16 @@ function useMenus(): TopMenu[] {
       { separator: true },
       { label: "&Refresh", shortcut: "F5", onClick: refreshCurrent },
     ];
+    // VORP sign-in and updates exist only in builds with the Rust `vorp` feature.
+    const accountItems: MenuItem[] = vorp
+      ? [
+          username
+            ? { label: `Sign &out of VORP (${username})`, onClick: () => void signOut() }
+            : { label: "Sign &in to VORP…", onClick: () => setState({ dialog: "signIn" }) },
+          { separator: true },
+        ]
+      : [];
+    const updateItems: MenuItem[] = vorp ? [{ label: "Check for &updates…", onClick: () => void checkForUpdates(true) }] : [];
     return [
       {
         label: "&File",
@@ -118,10 +128,7 @@ function useMenus(): TopMenu[] {
           { label: "&Clear scan history…", disabled: running, onClick: () => setState({ dialog: "clearHistory" }) },
           { label: "Removal &history…", onClick: () => setState({ dialog: "removalLog" }) },
           { separator: true },
-          username
-            ? { label: `Sign &out of VORP (${username})`, onClick: () => void signOut() }
-            : { label: "Sign &in to VORP…", onClick: () => setState({ dialog: "signIn" }) },
-          { separator: true },
+          ...accountItems,
           { label: "E&xit", shortcut: "Alt+F4", onClick: () => void api.quit() },
         ],
       },
@@ -176,13 +183,13 @@ function useMenus(): TopMenu[] {
         label: "&Help",
         items: [
           { label: "&Keyboard shortcuts", onClick: () => setState({ dialog: "shortcuts" }) },
-          { label: "Check for &updates…", onClick: () => void checkForUpdates(true) },
+          ...updateItems,
           { separator: true },
           { label: "&About Sift", onClick: () => setState({ dialog: "about" }) },
         ],
       },
     ];
-  }, [tab, settings, running, elevated, selection, scan, drives, username]);
+  }, [tab, settings, running, elevated, selection, scan, drives, username, vorp]);
 }
 
 function useGlobalKeys() {
@@ -266,7 +273,6 @@ function useStatusBar() {
 export default function App() {
   useEffect(() => {
     void initApp();
-    void checkAccount();
     // Show the window after the first paint so it never flashes unstyled.
     requestAnimationFrame(() => requestAnimationFrame(() => api.appReady().catch((e) => notify("error", errorMessage(e)))));
   }, []);
