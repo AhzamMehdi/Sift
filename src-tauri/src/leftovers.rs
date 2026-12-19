@@ -1176,7 +1176,7 @@ pub fn remove(
     let others = Others::new(installed, &s.trace.id, places);
     let elevated = crate::platform::is_elevated();
     let denied = |code: u32| match code {
-        5 if !elevated => "Needs administrator rights. Restart Sift as administrator, then try again.".to_string(),
+        5 if !elevated => "Needs administrator rights, and Sift isn't running as administrator.".to_string(),
         5 => "Windows doesn't allow removing it.".to_string(),
         2 => "Already gone.".to_string(),
         c => format!("Windows refused (error {c})."),

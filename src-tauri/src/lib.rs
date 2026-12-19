@@ -25,6 +25,7 @@ mod startup;
 mod tasks;
 mod tools;
 mod tray;
+mod tweaks;
 mod uninstall;
 #[cfg(feature = "vorp")]
 mod update;
@@ -163,6 +164,8 @@ pub fn run() {
             cmd_removal::set_startup_enabled,
             cmd_removal::set_task_enabled,
             cmd_removal::set_service_automatic,
+            cmd_removal::list_tweaks,
+            cmd_removal::apply_tweaks,
             cmd_removal::list_changes,
             cmd_removal::undo_change,
             cmd_removal::create_restore_point,

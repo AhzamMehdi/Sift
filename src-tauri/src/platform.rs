@@ -133,6 +133,27 @@ mod win {
         unsafe { IsUserAnAdmin() != 0 }
     }
 
+    /// The user name of the account signed in to this Windows session.
+    pub fn signed_in_user() -> Option<String> {
+        use windows_sys::Win32::System::RemoteDesktop::{
+            WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSFreeMemory, WTSQuerySessionInformationW, WTSUserName,
+        };
+        let mut buf: *mut u16 = std::ptr::null_mut();
+        let mut bytes = 0u32;
+        // SAFETY: out pointers are valid; the buffer is freed with WTSFreeMemory below.
+        let ok = unsafe { WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSUserName, &mut buf, &mut bytes) } != 0;
+        if !ok || buf.is_null() {
+            return None;
+        }
+        // SAFETY: Windows returned `bytes` bytes of UTF-16 text at `buf`.
+        let units = unsafe { std::slice::from_raw_parts(buf, bytes as usize / 2) };
+        let end = units.iter().position(|&u| u == 0).unwrap_or(units.len());
+        let name = String::from_utf16_lossy(&units[..end]);
+        // SAFETY: allocated by WTSQuerySessionInformationW.
+        unsafe { WTSFreeMemory(buf.cast()) };
+        (!name.is_empty()).then_some(name)
+    }
+
     /// Actual on-disk allocation for a file (accounts for compression and sparse files).
     pub fn allocated_size(path: &Path) -> Option<u64> {
         let w = wide(path.as_os_str());
@@ -166,6 +187,19 @@ pub fn is_elevated() -> bool {
     #[cfg(not(windows))]
     {
         false
+    }
+}
+
+/// The account signed in to this Windows session. Sift may run as another account when an
+/// administrator's password was typed in to start it.
+pub fn signed_in_user() -> Option<String> {
+    #[cfg(windows)]
+    {
+        win::signed_in_user()
+    }
+    #[cfg(not(windows))]
+    {
+        None
     }
 }
 

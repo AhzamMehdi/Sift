@@ -85,6 +85,7 @@ A traditional Windows desktop layout, following Microsoft's Win32 guidelines (Se
 | Junk Cleaner | Temp files, Windows/browser/app caches, thumbnails, logs, Recycle Bin; Clean deletes them | Walk of known locations, `SHQueryRecycleBin`, `SHEmptyRecycleBin` |
 | Installed Apps | Desktop and Microsoft Store apps: name, publisher, source, install date, size, version, safety; Uninstall | Uninstall registry keys (+ measured folder size from scans); Windows' package manager for Store and other packaged apps |
 | Startup | Show: startup apps with the enabled state Task Manager uses; scheduled tasks; services. Enable/Disable, or Automatic/Manual for services | Run keys, Startup folders, `StartupApproved`; Task Scheduler (COM); Service Control Manager |
+| Tweaks | Windows settings in groups (File Explorer, taskbar, privacy and more): on, off or partly on; tick to change, then Apply | Registry values the Settings app and Group Policy use |
 | Large Files | Largest files by size and type | Scan database |
 | Duplicates | Same-size candidates, verified byte for byte on request | Scan database + read-only file comparison |
 | Empty Folders | Topmost folders with no files or links anywhere inside | Scan database |
@@ -146,8 +147,7 @@ are never touched, so every change can be undone here or in Task Manager. Protec
 (Windows components, security software) are never disabled; Review first apps (hardware
 utilities, apps whose program is missing) need a confirmation. Apps that start for all
 users are registered under HKLM, which only an administrator can change.
-RunOnce entries have no enabled state and can't be changed. `winreg::set_binary` is the
-only registry write in Sift.
+RunOnce entries have no enabled state and can't be changed.
 
 ### Scheduled tasks
 
@@ -178,10 +178,45 @@ security software (Protected). Every other service is Review first, because some
 expect their service to be running already, so taking one off Automatic needs a
 confirmation. Changing how a service starts always needs administrator rights.
 
+## Tweaks
+
+The Tweaks tab turns Windows settings on and off: 35 of them, in seven groups (File
+Explorer, Taskbar and Start, Appearance, Keyboard and mouse, Privacy, Performance, System).
+Each tweak is a list of registry values (`src-tauri/src/tweaks/catalog.rs`); the tab reads
+them and shows each tweak as **On**, **Off** or **Partly on** (some of its values set, not
+all). The details pane lists every value with what it is now, what turning on writes and
+what turning off writes, and says when the change takes effect: right away, when File
+Explorer restarts, after signing out, or after a restart.
+
+- Ticking or unticking a tweak only marks it. Nothing changes until **Apply**, which lists
+  the changes, can make a restore point first (ticked by default), and records everything in
+  one entry in File > Change history, so **Undo** puts back exactly what was there before.
+- Turning a tweak off puts back Windows' default: the value Windows ships with, or no value
+  at all where Windows has none. Values already as wanted are left alone.
+- Generally safe tweaks are settings for your account, or settings for the whole PC with no
+  known downside. Review first tweaks are policies (Settings then says some settings are
+  managed by your organization) or turn off something people may rely on (location, fast
+  startup); turning one on needs a confirmation in the Apply dialog.
+- Tweaks for one Windows version are dimmed elsewhere, with the reason ("Only on Windows 11.",
+  "Needs a newer Windows 11 (build … or later).").
+- Settings for one account are written to the account Sift runs as. If an administrator's
+  password was typed into the UAC prompt, that is another account, so Sift doesn't offer
+  these tweaks and says why, rather than change the wrong account's settings.
+- Only registry settings: tweaks never disable Windows' services or scheduled tasks
+  (Protected), install or remove anything, or change Windows Update.
+- After applying, Sift tells running apps that settings changed (`WM_SETTINGCHANGE`), as the
+  Settings app does, so some changes show without signing out.
+
+To see what every tweak reads on this PC, without changing anything:
+
+```
+cargo test tweaks::tests::this_pc -- --ignored --nocapture
+```
+
 ## Change history and restore points
 
-Every change Sift makes to a Windows setting (a startup app, a scheduled task, a service,
-registry entries, services and tasks an uninstalled app left behind) is recorded with what it replaced (`src-tauri/src/changes.rs`), so it can be undone:
+Every change Sift makes to a Windows setting (a startup app, a scheduled task, a service, a
+tweak, registry entries, services and tasks an uninstalled app left behind) is recorded with what it replaced (`src-tauri/src/changes.rs`), so it can be undone:
 
 - **Undo** appears in the message after each change, and **File > Change history** lists
   every change, newest first, each with Undo.
@@ -443,6 +478,8 @@ src-tauri/src/
   startup.rs     startup entries, .lnk parsing, version resources, enable/disable
   tasks.rs       scheduled tasks through Task Scheduler's COM API, enable/disable
   services.rs    services from the Service Control Manager, Automatic/Manual start
+  tweaks.rs      tweaks: reading on/off state, availability, applying with change history
+  tweaks/catalog.rs   the tweaks: each one's registry values, safety and when it applies
   changes.rs     change history: what each change replaced, undo with a changed-since check
   restore.rs     Windows restore points (System Restore), System Protection settings
   uninstall.rs   starts an app's own uninstaller and watches for the app to disappear

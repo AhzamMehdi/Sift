@@ -34,6 +34,7 @@ import { JunkTab } from "./tabs/JunkTab";
 import { DuplicatesTab, EmptyFoldersTab, InsightsTab, LargeFilesTab } from "./tabs/ScanTools";
 import { SlotContext, properties, reveal } from "./tabs/shared";
 import { StartupTab } from "./tabs/StartupTab";
+import { TweaksTab } from "./tabs/TweaksTab";
 import { pickFolderAndScan, scanTargets } from "./tabs/scanMenu";
 import { listenToTray } from "./tray/bridge";
 import { InfoBar, ProgressBar } from "./win/Controls";
@@ -47,6 +48,7 @@ const PAGES: Record<TabId, ComponentType> = {
   junk: JunkTab,
   apps: AppsTab,
   startup: StartupTab,
+  tweaks: TweaksTab,
   large: LargeFilesTab,
   duplicates: DuplicatesTab,
   empty: EmptyFoldersTab,
@@ -85,7 +87,7 @@ function useMenus(): TopMenu[] {
 
   return useMemo<TopMenu[]>(() => {
     const view: MenuItem[] = [
-      ...TABS.map<MenuItem>((t, i) => ({ label: t.label, shortcut: `Ctrl+${i + 1}`, radio: true, checked: tab === t.id, onClick: () => setTab(t.id) })),
+      ...TABS.map<MenuItem>((t, i) => ({ label: t.label, shortcut: i < 9 ? `Ctrl+${i + 1}` : undefined, radio: true, checked: tab === t.id, onClick: () => setTab(t.id) })),
       { separator: true },
       { label: "&Details pane", checked: settings.showDetails, onClick: () => updateSettings({ showDetails: !settings.showDetails }) },
       { label: "&Status bar", checked: settings.showStatusBar, onClick: () => updateSettings({ showStatusBar: !settings.showStatusBar }) },

@@ -39,6 +39,7 @@ const AREA: Record<ChangeArea, { label: string; g: string }> = {
   tasks: { label: "Scheduled tasks", g: G.calendar },
   services: { label: "Services", g: G.services },
   uninstall: { label: "Leftovers", g: G.broom },
+  tweaks: { label: "Tweaks", g: G.tweaks },
 };
 
 /** File > Change history: changes Sift made to Windows settings, each with Undo. */
@@ -549,7 +550,7 @@ function AboutDialog() {
 }
 
 const SHORTCUTS: [string, string][] = [
-  ["Ctrl+1 to Ctrl+9", "Switch tabs"],
+  ["Ctrl+1 to Ctrl+9", "Switch to one of the first nine tabs"],
   ["Ctrl+Tab, Ctrl+Shift+Tab", "Next or previous tab"],
   ["Ctrl+F", "Search in the current tab"],
   ["F5", "Refresh, or rescan in Disk Analyzer"],

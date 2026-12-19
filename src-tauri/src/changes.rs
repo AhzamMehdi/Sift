@@ -115,6 +115,8 @@ pub enum Area {
     Services,
     /// Leftovers removed after an uninstall (`leftovers.rs`).
     Uninstall,
+    /// Tweaks turned on or off (`tweaks.rs`).
+    Tweaks,
 }
 
 impl Area {
@@ -124,6 +126,7 @@ impl Area {
             Area::Tasks => "tasks",
             Area::Services => "services",
             Area::Uninstall => "uninstall",
+            Area::Tweaks => "tweaks",
         }
     }
 
@@ -133,6 +136,7 @@ impl Area {
             "tasks" => Some(Area::Tasks),
             "services" => Some(Area::Services),
             "uninstall" => Some(Area::Uninstall),
+            "tweaks" => Some(Area::Tweaks),
             _ => None,
         }
     }
@@ -307,7 +311,7 @@ fn start_text(start: StartType) -> &'static str {
     }
 }
 
-fn value_text(value: Option<&RegData>) -> String {
+pub(crate) fn value_text(value: Option<&RegData>) -> String {
     let Some(v) = value else { return "not set".into() };
     let text = || {
         let units: Vec<u16> = v.data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();

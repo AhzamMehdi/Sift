@@ -17,6 +17,9 @@ import type {
   ScanSummary,
   ScheduledTask,
   ServiceItem,
+  TweakApplies,
+  TweakChoice,
+  TweakItem,
   StartupItem,
   SystemInfo,
   UninstallEvent,
@@ -25,7 +28,7 @@ import type {
 } from "./types";
 import type { MenuItem } from "../win/Menu";
 
-export type TabId = "drives" | "analyzer" | "junk" | "apps" | "startup" | "large" | "duplicates" | "empty" | "insights";
+export type TabId = "drives" | "analyzer" | "junk" | "apps" | "startup" | "tweaks" | "large" | "duplicates" | "empty" | "insights";
 
 export const TABS: { id: TabId; label: string }[] = [
   { id: "drives", label: "Drives" },
@@ -33,6 +36,7 @@ export const TABS: { id: TabId; label: string }[] = [
   { id: "junk", label: "Junk Cleaner" },
   { id: "apps", label: "Installed Apps" },
   { id: "startup", label: "Startup" },
+  { id: "tweaks", label: "Tweaks" },
   { id: "large", label: "Large Files" },
   { id: "duplicates", label: "Duplicates" },
   { id: "empty", label: "Empty Folders" },
@@ -154,6 +158,7 @@ export interface AppState {
   startup: Loadable<StartupItem[]>;
   tasks: Loadable<ScheduledTask[]>;
   services: Loadable<ServiceItem[]>;
+  tweaks: Loadable<TweakItem[]>;
   junk: Loadable<JunkReport>;
   dialog: DialogId;
   notice: { kind: "error" | "info"; text: string; action?: NoticeAction } | null;
@@ -196,6 +201,7 @@ let state: AppState = {
   startup: { data: null, loading: false, error: null },
   tasks: { data: null, loading: false, error: null },
   services: { data: null, loading: false, error: null },
+  tweaks: { data: null, loading: false, error: null },
   junk: { data: null, loading: false, error: null },
   dialog: null,
   notice: null,
@@ -350,7 +356,7 @@ export async function refreshScans() {
   }
 }
 
-async function loadInto<K extends "apps" | "startup" | "tasks" | "services" | "junk">(key: K, fn: () => Promise<NonNullable<AppState[K]["data"]>>) {
+async function loadInto<K extends "apps" | "startup" | "tasks" | "services" | "tweaks" | "junk">(key: K, fn: () => Promise<NonNullable<AppState[K]["data"]>>) {
   setState({ [key]: { ...state[key], loading: true, error: null } } as Partial<AppState>);
   try {
     const data = await fn();
@@ -511,7 +517,35 @@ export function afterUndo(area: ChangeArea | null) {
   if (area === "startup") void loadStartup();
   if (area === "tasks") void loadTasks();
   if (area === "services") void loadServices();
+  if (area === "tweaks") void loadTweaks();
 }
+
+export function loadTweaks() {
+  return loadInto("tweaks", api.listTweaks);
+}
+
+/** Turn tweaks on or off. Returns the report, or null (with the error shown) if nothing ran. */
+export async function applyTweaks(choices: TweakChoice[], acknowledgeReview: boolean, restorePoint: boolean) {
+  const report = await api.applyTweaks(choices, acknowledgeReview, restorePoint);
+  setState({ tweaks: { data: report.tweaks, loading: false, error: null } });
+  const done = report.results.filter((r) => r.ok).length;
+  if (done > 0) {
+    const names = report.results.filter((r) => r.ok).map((r) => report.tweaks.find((t) => t.id === r.id)?.name ?? r.id);
+    const one = report.results.find((r) => r.ok);
+    const single =
+      done === 1 && one ? `Tweak turned ${choices.find((c) => c.id === one.id)?.on ? "on" : "off"}: ${names[0]}.` : `Changed ${done} tweaks.`;
+    notify("info", `${single}${APPLIES_NOTE[report.applies ?? "now"]}`, undoAction(report.changeId));
+  }
+  return report;
+}
+
+/** What to do for changes to take effect, after the latest one. */
+export const APPLIES_NOTE: Record<TweakApplies, string> = {
+  now: "",
+  explorer: " Some changes show after File Explorer restarts: sign out and back in, or restart Windows Explorer in Task Manager.",
+  signOut: " Some changes take effect after you sign out and back in.",
+  restart: " Some changes take effect after you restart the PC.",
+};
 
 export function measureJunk() {
   if (state.junk.loading) return Promise.resolve();

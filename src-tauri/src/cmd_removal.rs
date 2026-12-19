@@ -6,13 +6,14 @@
 //! - turning a startup app on or off (`startup::set_enabled`, one `StartupApproved` value);
 //! - turning a scheduled task on or off (`tasks::set_enabled`, the task's Enabled flag);
 //! - making a service start automatically or manually (`services::set_automatic`);
+//! - turning tweaks on or off (`tweaks::apply`, registry values from its catalog);
 //! - starting an app's own uninstaller (`uninstall`, from an app id);
 //! - undoing a recorded change (`changes::undo`) and making a restore point (`restore`);
 //! - removing what an uninstalled app left behind (`leftovers`, from item ids of the last
 //!   search, which the app keeps).
 //!
-//! Startup, task and service changes are recorded in the change history (`changes.rs`) with
-//! what they replaced, so each can be undone.
+//! Startup, task, service and tweak changes are recorded in the change history
+//! (`changes.rs`) with what they replaced, so each can be undone.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,6 +34,7 @@ use crate::safety;
 use crate::services::{self, ServiceItem};
 use crate::startup::{self, StartupItem};
 use crate::tasks::{self, ScheduledTask};
+use crate::tweaks::{self, ApplyReport, Choice, TweakItem};
 use crate::uninstall::{self, UninstallStarted};
 use crate::apps;
 
@@ -232,6 +234,29 @@ pub async fn set_service_automatic(state: State<'_, AppState>, id: String, autom
         Ok(remember(&db_path, item, change, Area::Services, |s| {
             format!("Set {} to start {}", s.name, if automatic { "automatically" } else { "manually" })
         }))
+    })
+    .await
+}
+
+/// Every tweak, with whether it's on now.
+#[tauri::command]
+pub async fn list_tweaks() -> AppResult<Vec<TweakItem>> {
+    blocking(|| Ok(tweaks::list())).await
+}
+
+/// Turn tweaks on or off, optionally after making a restore point. Review tweaks are turned
+/// on only with `acknowledge_review`.
+#[tauri::command]
+pub async fn apply_tweaks(state: State<'_, AppState>, choices: Vec<Choice>, acknowledge_review: bool, restore_point: bool) -> AppResult<ApplyReport> {
+    let db_path = state.db_path.clone();
+    let busy = state.removal_busy.clone();
+    if busy.swap(true, Ordering::SeqCst) {
+        return Err(AppError::InvalidInput("Sift is already changing something. Wait for it to finish.".into()));
+    }
+    let _guard = BusyGuard(busy);
+    blocking(move || {
+        let conn = db::open(&db_path)?;
+        tweaks::apply(&conn, &choices, acknowledge_review, restore_point)
     })
     .await
 }

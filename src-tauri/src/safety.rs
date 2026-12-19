@@ -30,7 +30,7 @@ pub struct Safety {
 }
 
 impl Safety {
-    const fn new(level: SafetyLevel, rule: &'static str, reason: &'static str) -> Self {
+    pub(crate) const fn new(level: SafetyLevel, rule: &'static str, reason: &'static str) -> Self {
         Safety { level, rule, reason }
     }
 }

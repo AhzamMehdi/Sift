@@ -499,7 +499,7 @@ export interface Changed<T> {
 }
 
 /** Which part of Sift made a change (src-tauri/src/changes.rs). */
-export type ChangeArea = "startup" | "tasks" | "services" | "uninstall";
+export type ChangeArea = "startup" | "tasks" | "services" | "uninstall" | "tweaks";
 
 export interface ChangeSetInfo {
   id: number;
@@ -517,6 +517,49 @@ export interface ChangeSetInfo {
 export type UndoOutcome = { status: "done"; area: ChangeArea | null; title: string } | { status: "changedSince"; lines: string[] };
 
 export type RestorePoint = { status: "created"; sequence: number } | { status: "off" };
+
+// ---------------------------------------------------------------- tweaks (src-tauri/src/tweaks.rs)
+
+export type TweakGroup = "explorer" | "taskbar" | "appearance" | "input" | "privacy" | "performance" | "system";
+export type TweakState = "on" | "off" | "partly";
+/** When a change takes effect, from soonest to latest. */
+export type TweakApplies = "now" | "explorer" | "signOut" | "restart";
+
+/** One registry setting a tweak changes, as text for the details pane. */
+export interface TweakSetting {
+  key: string;
+  name: string;
+  now: string;
+  on: string;
+  off: string;
+}
+
+export interface TweakItem {
+  id: string;
+  group: TweakGroup;
+  name: string;
+  description: string;
+  state: TweakState;
+  safety: AppSafety;
+  applies: TweakApplies;
+  forAllUsers: boolean;
+  /** Why it can't be changed here, if it can't. */
+  unavailable: string | null;
+  settings: TweakSetting[];
+}
+
+export interface TweakChoice {
+  id: string;
+  on: boolean;
+}
+
+export interface TweakApplyReport {
+  results: { id: string; ok: boolean; message: string | null }[];
+  changeId: number | null;
+  restorePoint: number | null;
+  applies: TweakApplies | null;
+  tweaks: TweakItem[];
+}
 
 /** What an uninstalled app left behind (src-tauri/src/leftovers.rs). */
 export type LeftoverKind = "folder" | "shortcut" | "registryKey" | "registryValue" | "task" | "service";

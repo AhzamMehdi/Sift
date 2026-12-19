@@ -36,6 +36,8 @@ export const G = {
   startup: "",
   calendar: "\uE787",
   services: "\uE912",
+  tweaks: "\uE9E9",
+  history: "\uE81C",
   delete: "",
   drive: "",
   pc: "",

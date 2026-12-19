@@ -515,6 +515,14 @@ button {
 .lv-row.dim {
   color: var(--text-2);
 }
+/* A group heading inside a list (Tweaks). */
+.lv-row.lv-group {
+  font-weight: 600;
+  background: var(--chrome);
+}
+.lv-row.lv-group:hover {
+  background: var(--chrome);
+}
 .lv-cell {
   padding: 0 6px;
   overflow: hidden;

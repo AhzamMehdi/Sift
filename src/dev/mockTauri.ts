@@ -174,6 +174,35 @@ let services = [
 
 const recorded: { appId: string; atMs: number; items: number }[] = [{ appId: "Steam", atMs: now - 120 * day, items: 14 }];
 
+/** Tweaks (src-tauri/src/tweaks/catalog.rs), a sample. */
+type MockTweak = { id: string; group: string; name: string; description: string; state: "on" | "off" | "partly"; safety: { level: "safe" | "review"; reason: string }; applies: string; forAllUsers: boolean; unavailable: string | null; settings: { key: string; name: string; now: string; on: string; off: string }[] };
+const ADV = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+const tweak = (id: string, group: string, name: string, description: string, state: MockTweak["state"], applies: string, key: string, value: string, on: string, off: string, extra: Partial<MockTweak> = {}): MockTweak => {
+  const all = key.startsWith("HKLM");
+  return {
+    id, group, name, description, state, applies, forAllUsers: all, unavailable: null,
+    safety: { level: "safe", reason: all ? "A setting for every account on this PC, with no known downside. Turning it off puts back Windows' default." : "A setting for your account only. Turning it off puts back Windows' default." },
+    settings: [{ key, name: value, now: state === "on" ? on : off, on, off }],
+    ...extra,
+  };
+};
+const POLICY = "A policy for every account on this PC. Settings will say that some settings are managed by your organization.";
+let tweaks: MockTweak[] = [
+  tweak("show-extensions", "explorer", "Show file name extensions", "File Explorer shows the end of every file name, such as .exe or .pdf, so you can tell what a file really is.", "off", "explorer", ADV, "HideFileExt", "0", "1"),
+  tweak("show-hidden", "explorer", "Show hidden files and folders", "File Explorer shows files and folders marked as hidden. Windows' protected system files stay hidden.", "on", "explorer", ADV, "Hidden", "1", "2"),
+  tweak("full-context-menu", "explorer", "Full right-click menu", "Right-clicking a file or folder shows the full menu straight away, without Show more options.", "off", "explorer", "HKCU\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32", "(Default)", "\"\"", "key removed"),
+  tweak("taskbar-left", "taskbar", "Taskbar icons on the left", "The Start button and taskbar icons sit on the left, as in Windows 10, instead of in the middle.", "off", "explorer", ADV, "TaskbarAl", "0", "not set"),
+  tweak("end-task", "taskbar", "End task on the taskbar", "Right-clicking an app on the taskbar offers End task, to close an app that has stopped responding.", "off", "explorer", ADV + "\\TaskbarDeveloperSettings", "TaskbarEndTask", "1", "not set"),
+  tweak("widgets-off", "taskbar", "Turn off Widgets", "Removes Widgets (news, weather and more) from the taskbar and turns off Windows+W, for every account on this PC.", "off", "signOut", "HKLM\\SOFTWARE\\Policies\\Microsoft\\Dsh", "AllowNewsAndInterests", "0", "not set", { safety: { level: "review", reason: POLICY } }),
+  tweak("dark-mode", "appearance", "Dark mode", "Windows, and apps that follow its colours, use dark colours.", "partly", "now", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "AppsUseLightTheme", "0", "1"),
+  tweak("no-mouse-acceleration", "input", "Turn off mouse acceleration", "The pointer moves the same distance for the same hand movement, however fast you move the mouse (Enhance pointer precision off). Many players prefer it.", "off", "signOut", "HKCU\\Control Panel\\Mouse", "MouseSpeed", "\"0\"", "\"1\""),
+  tweak("tips-off", "privacy", "Turn off tips and suggestions", "Windows stops showing suggested content in Settings, suggestions in Start, and tips while you use Windows.", "partly", "signOut", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "SubscribedContent-338389Enabled", "0", "1"),
+  tweak("location-off", "privacy", "Turn off location", "Windows and apps can't find out where this PC is, for every account on this PC.", "off", "restart", "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\location", "Value", "\"Deny\"", "\"Allow\"", { safety: { level: "review", reason: "Automatic time zone, Find my device, weather and maps stop knowing where you are." } }),
+  tweak("recall-snapshots-off", "privacy", "Turn off Recall snapshots", "On Copilot+ PCs, Windows stops saving snapshots of your screen for Recall. Other PCs don't have Recall.", "off", "restart", "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI", "DisableAIDataAnalysis", "1", "not set", { safety: { level: "review", reason: POLICY }, unavailable: "Needs a newer Windows 11 (build 26100 or later)." }),
+  tweak("faster-menus", "performance", "Open menus faster", "Menus that open when you point at them, such as Send to, open after a shorter wait.", "off", "signOut", "HKCU\\Control Panel\\Desktop", "MenuShowDelay", "\"100\"", "\"400\""),
+  tweak("long-paths", "system", "Allow long file paths", "Programs that support it can use file paths longer than 260 characters. Programs that don't are unaffected.", "on", "restart", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem", "LongPathsEnabled", "1", "0"),
+];
+
 const handlers: Record<string, (a: any) => unknown> = {
   vorp_session: () => ({ userId: "u1", username: "file_goblin", email: "goblin@example.com" }),
   vorp_report_usage: () => null,
@@ -267,7 +296,7 @@ const handlers: Record<string, (a: any) => unknown> = {
     const ids: number[] = a.ids;
     const id = mockChange("uninstall", "Removed what the app left behind", "Removed HKCU\\Software\\… (3 values, 0 subkeys; saved for Undo)", () => undefined);
     return {
-      results: ids.map((i) => (i === 1 ? { id: i, outcome: "failed", message: "Needs administrator rights. Restart Sift as administrator, then try again." } : { id: i, outcome: "removed", message: null })),
+      results: ids.map((i) => (i === 1 ? { id: i, outcome: "failed", message: "Windows doesn't allow removing it." } : { id: i, outcome: "removed", message: null })),
       changeId: id,
       restorePoint: null,
       recycledBytes: 314 * MB,
@@ -297,6 +326,29 @@ const handlers: Record<string, (a: any) => unknown> = {
   },
   cancel_tracking: () => undefined,
   recorded_installs: () => recorded,
+  list_tweaks: () => tweaks,
+  apply_tweaks: async (a: { choices: { id: string; on: boolean }[]; acknowledgeReview: boolean; restorePoint: boolean }) => {
+    await new Promise((r) => setTimeout(r, a.restorePoint ? 1500 : 300));
+    const before = tweaks;
+    const order = ["now", "explorer", "signOut", "restart"];
+    let applies: string | null = null;
+    const results = a.choices.map((c) => {
+      const t = tweaks.find((x) => x.id === c.id)!;
+      if (c.on && t.safety.level === "review" && !a.acknowledgeReview) throw { code: "invalid_input", message: "Some of these tweaks are marked Review first. Confirm them, then apply again. Nothing was changed." };
+      if (t.id === "faster-menus") return { id: c.id, ok: false, message: "Windows refused the change (error 1)." };
+      if (!applies || order.indexOf(t.applies) > order.indexOf(applies)) applies = t.applies;
+      return { id: c.id, ok: true, message: null };
+    });
+    const ok = new Set(results.filter((r) => r.ok).map((r) => r.id));
+    tweaks = tweaks.map((t) => {
+      const c = a.choices.find((x) => x.id === t.id);
+      return c && ok.has(t.id) ? { ...t, state: c.on ? "on" : "off", settings: t.settings.map((s) => ({ ...s, now: c.on ? s.on : s.off })) } : t;
+    });
+    const changed = a.choices.filter((c) => ok.has(c.id));
+    const title = changed.length === 1 ? `Tweak turned ${changed[0].on ? "on" : "off"}: ${before.find((t) => t.id === changed[0].id)!.name}` : `Changed ${changed.length} tweaks`;
+    const changeId = changed.length ? mockChange("tweaks", title, `${changed.length} registry values changed`, () => (tweaks = before)) : null;
+    return { results, changeId, restorePoint: a.restorePoint ? 215 : null, applies, tweaks };
+  },
   list_changes: () => changeSets.map(({ undo: _, ...c }) => c),
   undo_change: (a) => {
     const c = changeSets.find((x) => x.id === a.id);

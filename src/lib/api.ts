@@ -17,6 +17,9 @@ import type {
   CloseAction,
   RestorePoint,
   UndoOutcome,
+  TweakApplyReport,
+  TweakChoice,
+  TweakItem,
   TrayAction,
   Category,
   CleanProgress,
@@ -166,6 +169,9 @@ export const api = {
   setServiceAutomatic: (id: string, automatic: boolean, acknowledgeReview: boolean) =>
     invoke<Changed<ServiceItem>>("set_service_automatic", { id, automatic, acknowledgeReview }),
   // Change history and restore points (src-tauri/src/changes.rs, restore.rs).
+  listTweaks: () => invoke<TweakItem[]>("list_tweaks"),
+  applyTweaks: (choices: TweakChoice[], acknowledgeReview: boolean, restorePoint: boolean) =>
+    invoke<TweakApplyReport>("apply_tweaks", { choices, acknowledgeReview, restorePoint }),
   listChanges: (limit = 300) => invoke<ChangeSetInfo[]>("list_changes", { limit }),
   undoChange: (id: number, force: boolean) => invoke<UndoOutcome>("undo_change", { id, force }),
   createRestorePoint: () => invoke<RestorePoint>("create_restore_point"),

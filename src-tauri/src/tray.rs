@@ -34,12 +34,13 @@ const PANEL_HEIGHT: f64 = 440.0;
 const PANEL_MARGIN: f64 = 12.0;
 
 /// The window's tabs, in its order (src/lib/store.ts TABS), with menu mnemonics.
-const TABS: [(&str, &str); 9] = [
+const TABS: [(&str, &str); 10] = [
     ("drives", "&Drives"),
     ("analyzer", "Disk &Analyzer"),
     ("junk", "&Junk Cleaner"),
     ("apps", "&Installed Apps"),
     ("startup", "&Startup"),
+    ("tweaks", "&Tweaks"),
     ("large", "&Large Files"),
     ("duplicates", "D&uplicates"),
     ("empty", "&Empty Folders"),
@@ -719,7 +720,7 @@ mod tests {
         for c in [CloseAction::Ask, CloseAction::Tray, CloseAction::Exit] {
             assert_eq!(CloseAction::from_u8(c.to_u8()), c);
         }
-        assert_eq!(TABS.map(|(id, _)| id), ["drives", "analyzer", "junk", "apps", "startup", "large", "duplicates", "empty", "insights"]);
+        assert_eq!(TABS.map(|(id, _)| id), ["drives", "analyzer", "junk", "apps", "startup", "tweaks", "large", "duplicates", "empty", "insights"]);
     }
 
     #[test]
