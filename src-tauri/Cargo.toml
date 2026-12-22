@@ -12,9 +12,9 @@ name = "sift_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
-# VORP sign-in, the usage summary and in-app updates (src/vorp.rs, src/update.rs). Off by
-# default, so Sift makes no network connections of its own and doesn't need VORP's server.
-# Turn it on with `pnpm tauri dev|build --config src-tauri/tauri.vorp.conf.json`.
+# VORP sign-in, the usage summary and in-app updates (src/vorp.rs, src/update.rs). On by
+# default. Signing in is optional; signed out, Sift makes no network connections of its own.
+default = ["vorp"]
 vorp = ["dep:tauri-plugin-updater", "dep:ureq"]
 
 [build-dependencies]

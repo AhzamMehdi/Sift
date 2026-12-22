@@ -214,21 +214,29 @@
     <section id="vorp" class="section wrap" aria-labelledby="vorp-title">
       <div class="section-head">
         <h2 id="vorp-title">Part of the VORP family.</h2>
-        <p>Sift comes in VORP's look and needs no account: there's nothing to sign in to, and every tool on this page works as soon as it's installed.</p>
+        <p>Sift works with the same VORP account as VORP's file-sharing app. Signing in is optional: everything on this page works without an account.</p>
       </div>
 
       <div class="vorp">
         <div>
-          <h3>Getting new versions</h3>
-          <p>Sift doesn't update itself yet. New versions are published on this page and on <a href="https://github.com/AhzamMehdi/Sift/releases">GitHub</a>; run the new installer to update.</p>
-          <p class="note">New to VORP? <a href="https://vorpit.com">Get VORP free at vorpit.com</a>.</p>
+          <h3>Signing in</h3>
+          <ol class="steps">
+            <li><strong>Choose File &gt; Sign in to VORP.</strong> Use your password, with the two-step code if you've turned it on, or ask for a one-time code by email.</li>
+            <li><strong>Sift keeps you signed in.</strong> Your session is stored encrypted for your Windows account on this PC. File &gt; Sign out of VORP removes it.</li>
+            <li><strong>Updates come to you.</strong> While you're signed in, Sift looks for a new version when it starts and when you choose Help &gt; Check for updates. Each update is verified before it installs, and you choose when to restart.</li>
+          </ol>
+          <p class="note">No VORP account? <a href="https://vorpit.com">Get VORP free at vorpit.com</a>. Without one, download new versions of Sift from this page.</p>
         </div>
 
         <div>
           <h3>What VORP sees</h3>
           <dl class="reqs">
-            <dt>Nothing</dt>
-            <dd>Sift makes no network connections of its own. File names, folder names, paths, everything else from inside a scan, and the apps you have installed stay on your PC. Scans are kept in a database there.</dd>
+            <dt>Signed out</dt>
+            <dd>Nothing. Sift makes no network connections of its own.</dd>
+            <dt>Signed in</dt>
+            <dd>Your sign-in, checks for new versions, and a short summary when Sift starts and after each completed scan: the Sift version, how many scans you've kept, the total size of the drives and folders you've scanned, and when the last scan finished.</dd>
+            <dt>Never</dt>
+            <dd>File names, folder names, paths or anything else from inside a scan, and the apps you have installed. Scans stay in a database on your PC.</dd>
           </dl>
         </div>
       </div>
@@ -264,15 +272,15 @@
           <div class="faq">
             <details>
               <summary>Does Sift send anything over the internet?</summary>
-              <p>No. Sift makes no network connections of its own. Scans are saved in a database on your PC, and you can clear them from File &gt; Clear scan history.</p>
+              <p>Only if you sign in to VORP. Signed out, Sift makes no network connections of its own. Signed in, it talks to VORP for your sign-in, a short usage summary and updates; <a href="#vorp">see exactly what VORP sees</a>. Scans are saved in a database on your PC, and you can clear them from File &gt; Clear scan history.</p>
             </details>
             <details>
               <summary>Do I need a VORP account?</summary>
-              <p>No. Sift has no sign-in; every tool works as soon as it's installed.</p>
+              <p>No. Every tool works without one. A VORP account only adds updates inside the app; without it, download new versions from this page.</p>
             </details>
             <details>
               <summary>What isn't finished yet?</summary>
-              <p>Scheduled tasks and services aren't listed yet, and Sift doesn't update itself yet: download new versions from this page.</p>
+              <p>The installer isn't code-signed yet, so Windows may warn you the first time you run it.</p>
             </details>
             <details>
               <summary>Why do some protected folders show as unreadable?</summary>

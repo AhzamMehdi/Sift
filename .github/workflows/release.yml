@@ -83,10 +83,9 @@ jobs:
           # 0.x versions and tags like v1.0.0-beta.1 are marked as pre-releases.
           prerelease: ${{ startsWith(env.TAG, 'v0.') || contains(env.TAG, '-') }}
           generateReleaseNotes: true
-          # Release builds leave out VORP sign-in and the updater (the Rust `vorp`
-          # feature, off by default), so there is nothing to sign or upload for updates.
-          # VORP builds add `--config src-tauri/tauri.vorp.conf.json` and need the
-          # TAURI_SIGNING_PRIVATE_KEY secret.
+          # In-app updates are published through VORP, not from here (README, Updates).
+          # This build has VORP sign-in and the updater, but makes no signed update
+          # package, so it doesn't need the TAURI_SIGNING_PRIVATE_KEY secret.
           uploadUpdaterJson: false
           releaseBody: |
             Windows 10/11 installer: download `Sift_*_x64-setup.exe` below.
