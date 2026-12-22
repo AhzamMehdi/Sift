@@ -20,24 +20,17 @@ manager for Microsoft Store apps).
 services, apps that start for all users and leftovers in Program Files or HKLM can be
 changed without a restart. Declining the prompt leaves Sift closed.
 
-## VORP account (off for now)
+## VORP account
 
-Sift is part of the VORP family. **Release builds don't include VORP yet:** they have no
-sign-in and no in-app updates, and Sift makes no network connections of its own. The code
-stays in the repo behind the Rust `vorp` feature, ready for when VORP's server answers
-Sift's routes (`/api/sift/update/...` and `/api/sift/usage`).
+Sift is part of the VORP family. Signing in is optional: Sift works fully without an
+account, and File > Sign in to VORP links it to one (password, with the 2FA step if it's on,
+or a one-time code by email). The session token is kept encrypted with Windows DPAPI in the
+app data folder; File > Sign out deletes it. Signed out, Sift makes no network connections
+of its own.
 
-To build or run with VORP, add the VORP config, which turns on the feature and the updater:
-
-```sh
-pnpm tauri dev --config src-tauri/tauri.vorp.conf.json
-pnpm tauri build --config src-tauri/tauri.vorp.conf.json   # also needs the updater signing key, see Updates
-```
-
-With VORP, signing in is optional: Sift works fully without an account, and File > Sign in
-to VORP links it to one (password, with the 2FA step if it's on, or a one-time code by
-email). The session token is kept encrypted with Windows DPAPI in the app data folder;
-File > Sign out deletes it.
+The code is behind the Rust `vorp` feature, on by default. The updater settings are in
+`src-tauri/tauri.conf.json`; `src-tauri/tauri.vorp.conf.json` only adds the signed update
+package, see Updates.
 
 What Sift sends to VORP, only while signed in: the sign-in itself, and after each completed scan a small
 summary — app version, number of scans kept, total bytes of the latest scan of each
@@ -390,14 +383,13 @@ Releases are built by GitHub Actions (`.github/workflows/release.yml`) on Window
 To rebuild an existing tag, run the workflow by hand (Actions > Release > Run workflow).
 The installer is not code-signed yet, so SmartScreen warns on first run.
 
-## Updates (signed-in VORP users, VORP builds only)
+## Updates (signed-in VORP users)
 
-Release builds have no updater yet (see VORP account above): people download new versions
-from the Releases page. In a VORP build, updates are for signed-in VORP users: Sift asks
-`projectvorp.com/api/sift/update/...` with the user's VORP token (Help > Check for updates,
-and quietly after sign-in). Signed-out copies keep working, they just don't update. Every
-package is checked against the public key in `src-tauri/tauri.vorp.conf.json` before it is
-installed.
+Updates are for signed-in VORP users: Sift asks `projectvorp.com/api/sift/update/...`
+with the user's VORP token (Help > Check for updates, and quietly after sign-in). Signed-out
+copies keep working, they just don't update; people download new versions from the Releases
+page. Every package is checked against the public key in `src-tauri/tauri.conf.json` before
+it is installed.
 
 To release version X.Y.Z through VORP:
 

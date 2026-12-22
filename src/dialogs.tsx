@@ -480,7 +480,7 @@ function SafetyPage({ draft, set }: { draft: Settings; set: (p: Partial<Settings
       </fieldset>
       <fieldset className="group">
         <legend>Privacy</legend>
-        <div>Scan results stay on this PC. Sift does not connect to the internet.</div>
+        <div>Scan results stay on this PC. Sift connects to the internet only if you sign in to VORP.</div>
         <PropRow label="Scan database">
           {details ? `${details.databasePath} (${formatBytes(details.databaseBytes)})` : ""}
         </PropRow>
