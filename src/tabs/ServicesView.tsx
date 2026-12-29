@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { copyText, loadServices, notify, openContextMenu, setServiceAutomatic, setSelection, useApp } from "../lib/store";
 import type { ServiceItem } from "../lib/types";
 import { EmptyState, InfoBar, PropRow, SearchField, Splitter, ToolButton, ToolSep, usePaneWidth } from "../win/Controls";
-import { G, SafetyIndicator, SafetyNote, ShellIcon } from "../win/Glyph";
+import { G, SafetyIndicator, SafetyNote, ShellIcon, StatusDot } from "../win/Glyph";
 import { ListView, type Column } from "../win/ListView";
 import { DetailsFrame, TabStatus, TabToolbar, properties, reveal } from "./shared";
 import { AdminDialog, ConfirmDialog, SAFETY_RANK, plural, sortRows } from "./startupShared";
@@ -117,7 +117,7 @@ export function ServicesView() {
     },
     { key: "publisher", title: "Publisher", width: 170, render: (s) => <span className="truncate">{s.publisher ?? ""}</span> },
     { key: "starts", title: "Starts", width: 150, render: (s) => <span className="truncate">{starts(s)}</span> },
-    { key: "status", title: "Status", width: 80, render: status },
+    { key: "status", title: "Status", width: 100, render: (s) => <StatusDot on={s.running}>{status(s)}</StatusDot> },
     { key: "account", title: "Runs as", width: 150, render: (s) => <span className="truncate">{s.account ?? ""}</span> },
     { key: "safety", title: "Safety", width: 110, render: (s) => <SafetyIndicator level={s.safety.level} reason={s.safety.reason} /> },
   ];

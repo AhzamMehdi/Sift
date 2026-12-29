@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { formatAgo, formatBytes, formatCount } from "../lib/format";
 import { measureJunk, openContextMenu, refreshDrives, scanAllDrives, setState, setTab, startScan, stopScan, useApp, setSelection } from "../lib/store";
-import type { DriveInfo, ScanSummary, SystemDetails } from "../lib/types";
+import { breakdown } from "../lib/categories";
+import type { DriveInfo, Entry, ScanSummary, SystemDetails } from "../lib/types";
+import { SegmentBar, typeParts } from "../win/Charts";
 import { ToolButton, ToolSep } from "../win/Controls";
 import { G, ShellIcon } from "../win/Glyph";
 import { ListView, type Column } from "../win/ListView";
@@ -94,16 +96,14 @@ export function DrivesTab() {
     {
       key: "usage",
       title: "Used",
-      width: 200,
+      width: 260,
       render: (d) => {
         if (!d.available || !d.totalBytes) return <span style={{ color: "var(--text-2)" }}>{d.error ? "Not available" : ""}</span>;
         const frac = (d.usedBytes ?? 0) / d.totalBytes;
         const low = frac >= 0.9;
         return (
           <>
-            <span className="bar" style={{ maxWidth: 110 }}>
-              <span style={{ width: `${frac * 100}%`, background: low ? "var(--protected)" : "var(--accent)", opacity: 1 }} />
-            </span>
+            <UsedBar drive={d} scan={lastScanOf(scans, d.root)} low={low} />
             <span className="num">{Math.round(frac * 100)}%</span>
             {low && <span style={{ color: "var(--text-2)" }}>Low space</span>}
           </>
@@ -214,6 +214,30 @@ export function DrivesTab() {
       </TabStatus>
     </>
   );
+}
+
+/** How full a drive is; once it has been scanned, coloured by what fills it. */
+function UsedBar({ drive: d, scan, low }: { drive: DriveInfo; scan: ScanSummary | null; low: boolean }) {
+  const [root, setRoot] = useState<Entry | null>(null);
+  const rootId = scan && scan.status !== "failed" ? scan.rootEntryId : null;
+  useEffect(() => {
+    let live = true;
+    setRoot(null);
+    if (rootId != null) api.details(rootId).then((x) => live && setRoot(x.entry)).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [rootId, scan?.totalSize]);
+
+  const used = d.usedBytes ?? 0;
+  // The scan can differ from the drive's own figure: files change, some can't be read, and
+  // compressed files take less than their size. Shares are fitted to the space really used.
+  let parts = root ? typeParts(breakdown(root)) : [];
+  const counted = parts.reduce((a, p) => a + p.bytes, 0);
+  if (counted > used) parts = parts.map((p) => ({ ...p, bytes: (p.bytes / counted) * used }));
+  else if (parts.length > 0) parts.push({ key: "rest", label: "Not in the scan", bytes: used - counted, color: "var(--text-3)" });
+  if (parts.length === 0) parts = [{ key: "used", label: "Used", bytes: used, color: low ? "var(--protected)" : "var(--accent)" }];
+  return <SegmentBar label="Used space" parts={parts} total={d.totalBytes ?? 0} />;
 }
 
 function Facts({ rows }: { rows: [string, React.ReactNode][] }) {

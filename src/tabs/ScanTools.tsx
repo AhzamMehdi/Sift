@@ -9,7 +9,8 @@ import { openContextMenu, openInAnalyzer, setTab, updateSettings, useApp, setSel
 import type { Category, DuplicateCandidates, Hit, HitList, Insights, Verification } from "../lib/types";
 import { EmptyState, InfoBar, Splitter, ToolButton, ToolSep, usePaneWidth } from "../win/Controls";
 import { G, SafetyIndicator, ShellIcon } from "../win/Glyph";
-import { ListView, ProportionBar, type Column } from "../win/ListView";
+import { Columns, SegmentBar, typeParts } from "../win/Charts";
+import { ListView, ProportionBar, type Column, SizeCell } from "../win/ListView";
 import { DetailsFrame, EntryDetailsPane, ScanPicker, TabStatus, TabToolbar, entryMenu, reveal, useCurrentScan } from "./shared";
 
 const folderOf = (p: string) => p.slice(0, Math.max(3, p.lastIndexOf("\\")));
@@ -187,6 +188,7 @@ export function LargeFilesTab() {
   if (!scan) return <NoScan toolbar={toolbar} />;
   const hits = q.data?.hits ?? [];
   const total = hits.reduce((a, h) => a + h.entry.size, 0);
+  const biggest = hits.reduce((m, h) => Math.max(m, h.entry.size), 0);
   return (
     <>
       {toolbar}
@@ -198,7 +200,7 @@ export function LargeFilesTab() {
         selected={selected}
         onSelect={setSelected}
         columns={hitColumns([
-          { key: "size", title: "Size", width: 90, align: "right", render: (h) => formatBytes(h.entry.size) },
+          { key: "size", title: "Size", width: 150, align: "right", render: (h) => <SizeCell bytes={h.entry.size} max={biggest} color={`var(${CATEGORY_VARS[h.entry.category]})`} /> },
           { key: "type", title: "Type", width: 150, render: (h) => <TypeCell hit={h} /> },
         ])}
         empty={q.loading ? "Searching…" : `No files of at least ${SIZE_STEPS.find(([v]) => v === minSize)?.[1]} in this scan.`}
@@ -515,36 +517,43 @@ export function InsightsTab() {
           <div className="grid items-start gap-[11px]" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(420px, 1fr))" }}>
             <fieldset className="group">
               <legend>Space by file type</legend>
+              <div className="mb-[9px] flex">
+                <SegmentBar label="Space by file type" parts={typeParts(d.byCategory.map(([category, b]) => ({ category, bytes: b.bytes })))} total={d.totalBytes} height={14} />
+              </div>
               <BarTable
                 rows={d.byCategory.map(([c, b]) => ({ label: CATEGORY_LABELS[c], bytes: b.bytes, files: b.files, color: `var(${CATEGORY_VARS[c]})` }))}
                 total={d.totalBytes}
               />
             </fieldset>
-            <fieldset className="group">
-              <legend>Space by age (date modified)</legend>
-              <BarTable rows={d.byAge.map((b) => ({ label: b.label, bytes: b.bytes, files: b.files }))} total={d.totalBytes} keepOrder />
-            </fieldset>
+            <div className="flex flex-col gap-[11px]">
+              <fieldset className="group">
+                <legend>Space by age (date modified)</legend>
+                <Columns
+                  rows={d.byAge.map((b) => ({ label: b.label, bytes: b.bytes, tip: `${b.label}: ${formatBytes(b.bytes)} in ${formatCount(b.files)} files (${percent(b.bytes, d.totalBytes)})` }))}
+                />
+              </fieldset>
+              <fieldset className="group">
+                <legend>Scan health</legend>
+                <div className="grid grid-cols-[180px_1fr] gap-y-[5px]">
+                  <span style={{ color: "var(--text-2)" }}>Files</span>
+                  <span className="num">{formatCount(d.totalFiles)}, {formatBytes(d.totalBytes)}</span>
+                  <span style={{ color: "var(--text-2)" }}>Hidden files</span>
+                  <span className="num">{formatBytes(d.hiddenBytes)}</span>
+                  <span style={{ color: "var(--text-2)" }}>System files</span>
+                  <span className="num">{formatBytes(d.systemBytes)}</span>
+                  <span style={{ color: "var(--text-2)" }}>Links not followed</span>
+                  <span className="num">{formatCount(d.links)}</span>
+                  <span style={{ color: "var(--text-2)" }}>Unreadable folders</span>
+                  <span className="num">{formatCount(d.unreadableFolders)}</span>
+                </div>
+              </fieldset>
+            </div>
             <fieldset className="group">
               <legend>Largest file types</legend>
               <BarTable rows={d.topExtensions.map((b) => ({ label: b.label, bytes: b.bytes, files: b.files }))} total={d.totalBytes} />
             </fieldset>
-            <fieldset className="group">
-              <legend>Scan health</legend>
-              <div className="grid grid-cols-[180px_1fr] gap-y-[5px]">
-                <span style={{ color: "var(--text-2)" }}>Files</span>
-                <span className="num">{formatCount(d.totalFiles)}, {formatBytes(d.totalBytes)}</span>
-                <span style={{ color: "var(--text-2)" }}>Hidden files</span>
-                <span className="num">{formatBytes(d.hiddenBytes)}</span>
-                <span style={{ color: "var(--text-2)" }}>System files</span>
-                <span className="num">{formatBytes(d.systemBytes)}</span>
-                <span style={{ color: "var(--text-2)" }}>Links not followed</span>
-                <span className="num">{formatCount(d.links)}</span>
-                <span style={{ color: "var(--text-2)" }}>Unreadable folders</span>
-                <span className="num">{formatCount(d.unreadableFolders)}</span>
-              </div>
-            </fieldset>
           </div>
-          <fieldset className="group mt-[11px]">
+          <fieldset className="group" style={{ marginTop: 11 }}>
             <legend>Folders holding the most data directly</legend>
             <div style={{ color: "var(--text-2)", marginBottom: 6 }}>Counts only the files directly inside each folder, so you see where large files actually live.</div>
             <div className="flex flex-col">
@@ -552,7 +561,7 @@ export function InsightsTab() {
                 <div
                   key={f.hit.entry.id}
                   className="lv-row relative grid items-center"
-                  style={{ position: "relative", gridTemplateColumns: "minmax(0,1fr) 90px 90px 160px", height: 22 }}
+                  style={{ position: "relative", gridTemplateColumns: "minmax(0,1.5fr) minmax(60px,1fr) 80px 90px 160px", height: 22 }}
                   onDoubleClick={() => openInAnalyzer(scan.id, f.hit.entry.id)}
                   onContextMenu={(e) => openContextMenu(e, entryMenu(f.hit.entry, f.hit.path, { scanId: scan.id }))}
                   title={f.hit.path}
@@ -560,6 +569,9 @@ export function InsightsTab() {
                   <div className="lv-cell">
                     <ShellIcon req={{ kind: "folder" }} />
                     <span className="truncate">{f.hit.path}</span>
+                  </div>
+                  <div className="lv-cell">
+                    <ProportionBar fraction={f.directBytes / (d.largestDirect[0]?.directBytes || 1)} />
                   </div>
                   <div className="lv-cell right num">{formatBytes(f.directBytes)}</div>
                   <div className="lv-cell right num">{formatCount(f.directFiles)} files</div>
@@ -587,13 +599,11 @@ export function InsightsTab() {
 function BarTable({
   rows,
   total,
-  keepOrder = false,
 }: {
   rows: { label: string; bytes: number; files: number; color?: string }[];
   total: number;
-  keepOrder?: boolean;
 }) {
-  const list = keepOrder ? rows : [...rows].sort((a, b) => b.bytes - a.bytes);
+  const list = [...rows].sort((a, b) => b.bytes - a.bytes);
   const max = Math.max(1, ...list.map((r) => r.bytes));
   return (
     <div className="grid items-center gap-x-2 gap-y-[5px]" style={{ gridTemplateColumns: "150px minmax(60px,1fr) 80px 52px" }}>

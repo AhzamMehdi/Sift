@@ -272,6 +272,20 @@ const handlers: Record<string, (a: any) => unknown> = {
     for (let p = entries.get(a.entryId)!.parentId; p != null; p = entries.get(p)!.parentId) ancestors.unshift({ id: p, name: entries.get(p)!.name });
     return { entry: plain(a.entryId), path: pathOf(a.entryId), parentPath: null, ancestors, live: { exists: true, size: entries.get(a.entryId)!.size, allocatedSize: null, modifiedMs: null, changedSinceScan: false }, otherNames: [...entries.values()].filter((x) => x.linkGroup != null && x.linkGroup === entries.get(a.entryId)!.linkGroup && x.id !== a.entryId).map((x) => ({ entryId: x.id, path: pathOf(x.id) })) };
   },
+  get_insights: () => {
+    const files = [...entries.values()].filter((e) => e.kind === "file");
+    const sum = (list: Entry[]) => ({ label: "", files: list.length, bytes: list.reduce((n, e) => n + e.size, 0) });
+    const group = <K,>(key: (e: Entry) => K) => [...new Set(files.map(key))].map((k) => [k, sum(files.filter((e) => key(e) === k))] as const).sort((x, y) => y[1].bytes - x[1].bytes);
+    const age = (e: Entry) => (now - e.modifiedMs!) / day;
+    const ages: [string, number, number][] = [["Last 30 days", -1, 30], ["1 to 6 months", 30, 182], ["6 to 12 months", 182, 365], ["1 to 3 years", 365, 1095], ["Over 3 years", 1095, 1e9]];
+    return {
+      totalFiles: files.length, totalBytes: rootEntry.size, byCategory: group((e) => e.category),
+      topExtensions: group((e) => `.${e.extension}`).map(([label, b]) => ({ ...b, label })),
+      byAge: ages.map(([label, from, to]) => ({ ...sum(files.filter((e) => age(e) > from && age(e) <= to)), label })),
+      largestDirect: group((e) => e.parentId!).slice(0, 10).map(([id, b]) => ({ hit: { entry: plain(id), path: pathOf(id) }, directBytes: b.bytes, directFiles: b.files })),
+      hiddenBytes: 18.6 * GB, systemBytes: 22 * GB, links: 14, unreadableFolders: 3,
+    };
+  },
   search_entries: () => ({ hits: [], truncated: false }),
   get_icons: (a) => a.requests.map(() => null),
   get_type_names: (a) => a.extensions.map((e: string) => ({ extension: e, name: `${e.toUpperCase()} File` })),

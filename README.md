@@ -93,7 +93,7 @@ Ctrl+Page Down and Ctrl+Page Up a sub tab.
 | Junk Cleaner | Temp files, Windows/browser/app caches, thumbnails, logs, Recycle Bin; Clean deletes them | Walk of known locations, `SHQueryRecycleBin`, `SHEmptyRecycleBin` |
 | Installed Apps | Desktop and Microsoft Store apps: name, publisher, source, install date, size, version, safety; Uninstall | Uninstall registry keys (+ measured folder size from scans); Windows' package manager for Store and other packaged apps |
 | Startup | Sub tabs: startup apps with the enabled state Task Manager uses; scheduled tasks; services. Enable/Disable, or Automatic/Manual for services | Run keys, Startup folders, `StartupApproved`; Task Scheduler (COM); Service Control Manager |
-| Tweaks | Windows settings in groups (File Explorer, taskbar, privacy and more): on, off or partly on; tick to change, then Apply | Registry values the Settings app and Group Policy use |
+| Tweaks | Windows settings in groups (File Explorer, taskbar, privacy and more): on, off or partly on; switch, then Apply | Registry values the Settings app and Group Policy use |
 | System | Sub tabs: power plans; DNS servers per network adapter; when Windows installs updates; Windows features; repairs; Windows' own settings windows and tools | Power management API; IP Helper API; WMI and DISM; sfc, DISM, netsh and ipconfig; a fixed list of Windows programs |
 
 ## Safety guidance
@@ -193,7 +193,7 @@ all). The details pane lists every value with what it is now, what turning on wr
 what turning off writes, and says when the change takes effect: right away, when File
 Explorer restarts, after signing out, or after a restart.
 
-- Ticking or unticking a tweak only marks it. Nothing changes until **Apply**, which lists
+- A tweak's switch only marks a change. Nothing changes until **Apply**, which lists
   the changes, can make a restore point first (ticked by default), and records everything in
   one entry in File > Change history, so **Undo** puts back exactly what was there before.
 - Turning a tweak off puts back Windows' default: the value Windows ships with, or no value

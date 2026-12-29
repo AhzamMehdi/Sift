@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { formatDate } from "../lib/format";
 import { copyText, loadTasks, notify, openContextMenu, setSelection, setTaskEnabled, useApp } from "../lib/store";
 import type { ScheduledTask } from "../lib/types";
-import { EmptyState, InfoBar, PropRow, SearchField, Splitter, ToolButton, ToolSep, usePaneWidth } from "../win/Controls";
+import { EmptyState, InfoBar, PropRow, SearchField, Splitter, ToolButton, ToolSep, usePaneWidth, Switch } from "../win/Controls";
 import { G, SafetyIndicator, SafetyNote, ShellIcon } from "../win/Glyph";
 import { ListView, type Column } from "../win/ListView";
 import { DetailsFrame, TabStatus, TabToolbar, properties, reveal } from "./shared";
@@ -120,7 +120,12 @@ export function TasksView() {
       tip: (t) => t.id,
     },
     { key: "publisher", title: "Publisher", width: 150, render: (t) => <span className="truncate">{t.publisher ?? ""}</span> },
-    { key: "status", title: "Status", width: 80, render: status },
+    { key: "status", title: "Status", width: 110, render: (t) => (
+        <>
+          <Switch on={t.enabled} label={t.name} disabled={busy || !!cantToggle(t)} title={cantToggle(t) ?? status(t)} onToggle={() => toggle(t)} />
+          {t.running && "Running"}
+        </>
+      ) },
     { key: "runs", title: "Runs", width: 140, render: (t) => <span className="truncate">{runs(t)}</span>, tip: runs },
     { key: "lastRun", title: "Last run", width: 120, render: (t) => formatDate(localMs(t.lastRun)) },
     { key: "nextRun", title: "Next run", width: 120, render: (t) => formatDate(localMs(t.nextRun)) },

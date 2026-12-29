@@ -38,6 +38,19 @@ export const G = {
   services: "\uE912",
   tweaks: "\uE9E9",
   history: "\uE81C",
+  wifi: "\uE701",
+  ethernet: "\uE839",
+  network: "\uE968",
+  speedMedium: "\uEC49",
+  speedHigh: "\uEC4A",
+  bolt: "\uE945",
+  battery: "\uE83F",
+  terminal: "\uE756",
+  printer: "\uE749",
+  code: "\uE943",
+  game: "\uE7FC",
+  repair: "\uE90F",
+  media: "\uE8B2",
   delete: "",
   drive: "",
   pc: "",
@@ -68,6 +81,21 @@ export function ShellIcon({ req, size = 16, fallback = G.page }: { req: IconRequ
   const src = useShellIcon(req);
   if (src) return <img src={src} width={size} height={size} alt="" draggable={false} style={{ flexShrink: 0, objectFit: "contain" }} />;
   return <Glyph g={fallback} size={size - 2} style={{ width: size, flexShrink: 0, color: "var(--text-3)" }} />;
+}
+
+/** A row's icon in a list. */
+export function RowGlyph({ g }: { g: string }) {
+  return <Glyph g={g} size={14} style={{ width: 16, flexShrink: 0, textAlign: "center", color: "var(--text-2)" }} />;
+}
+
+/** A state in a list: a filled dot when active, a ring when not. */
+export function StatusDot({ on, children }: { on: boolean; children: string }) {
+  return (
+    <span className={`status-dot${on ? " on" : ""}`}>
+      <span className="dot" />
+      <span className="truncate">{children}</span>
+    </span>
+  );
 }
 
 export function SafetyIndicator({ level, reason, short = false }: { level: SafetyLevel; reason?: string; short?: boolean }) {

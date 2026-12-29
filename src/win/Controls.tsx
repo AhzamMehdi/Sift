@@ -237,3 +237,27 @@ export function usePaneWidth(initial: number, min = 220, max = 520, onDone?: (w:
   };
   return [width, onDrag] as const;
 }
+
+/**
+ * A small on/off switch for list rows. `on` null means partly on. Not a tab stop: the list
+ * has the keyboard focus, and each action is also in the toolbar and the right-click menu.
+ */
+export function Switch({ on, label, disabled, title, onToggle }: { on: boolean | null; label: string; disabled?: boolean; title?: string; onToggle: () => void }) {
+  return (
+    <input
+      type="checkbox"
+      role="switch"
+      className="switch"
+      tabIndex={-1}
+      aria-label={`${label}: ${on == null ? "partly on" : on ? "on" : "off"}`}
+      checked={on === true}
+      ref={(el) => {
+        if (el) el.indeterminate = on == null;
+      }}
+      disabled={disabled}
+      title={title ?? (on == null ? "Partly on" : on ? "On" : "Off")}
+      onChange={onToggle}
+      onDoubleClick={(e) => e.stopPropagation()}
+    />
+  );
+}

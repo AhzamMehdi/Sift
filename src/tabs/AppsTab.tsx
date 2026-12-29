@@ -10,7 +10,7 @@ import { copyText, loadApps, openContextMenu, openInAnalyzer, openLeftovers, set
 import type { AppSource, IconRequest, InstalledApp } from "../lib/types";
 import { Dialog, EmptyState, InfoBar, PropRow, SearchField, Splitter, ToolButton, ToolSep, usePaneWidth } from "../win/Controls";
 import { G, Glyph, SafetyIndicator, SafetyNote, ShellIcon } from "../win/Glyph";
-import { ListView, type Column } from "../win/ListView";
+import { ListView, type Column, SizeCell } from "../win/ListView";
 import { DetailsFrame, TabStatus, TabToolbar, openFolder, reveal } from "./shared";
 
 const isPackage = (a: InstalledApp) => a.packageFullName != null;
@@ -161,6 +161,7 @@ export function AppsTab() {
       : { label: "Copy uninstall &command", disabled: !a.uninstallCommand, onClick: () => a.uninstallCommand && void copyText(a.uninstallCommand) },
   ];
 
+  const biggest = rows.reduce((m, a) => Math.max(m, appSize(a) ?? 0), 0);
   const columns: Column<InstalledApp>[] = [
     {
       key: "name",
@@ -180,9 +181,9 @@ export function AppsTab() {
     {
       key: "size",
       title: "Size",
-      width: 90,
+      width: 150,
       align: "right",
-      render: (a) => formatBytes(appSize(a)),
+      render: (a) => <SizeCell bytes={appSize(a)} max={biggest} />,
       tip: sizeTip,
     },
     { key: "version", title: "Version", width: 110, render: (a) => <span className="truncate">{a.version ?? ""}</span> },

@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { copyText, loadStartup, notify, openContextMenu, setStartupEnabled, useApp, setSelection } from "../lib/store";
 import type { StartupItem } from "../lib/types";
-import { EmptyState, InfoBar, PropRow, Splitter, ToolButton, ToolSep, usePaneWidth } from "../win/Controls";
+import { EmptyState, InfoBar, PropRow, Splitter, ToolButton, ToolSep, usePaneWidth, Switch } from "../win/Controls";
 import { G, SafetyIndicator, SafetyNote, ShellIcon } from "../win/Glyph";
 import { ListView, type Column } from "../win/ListView";
 import { ServicesView } from "./ServicesView";
@@ -100,7 +100,7 @@ function StartupAppsView() {
       ),
     },
     { key: "publisher", title: "Publisher", width: 180, render: (i) => <span className="truncate">{i.publisher ?? ""}</span> },
-    { key: "status", title: "Status", width: 90, render: (i) => status(i) },
+    { key: "status", title: "Status", width: 90, render: (i) => (i.enabled == null ? status(i) : <Switch on={i.enabled} label={`${i.name} at startup`} disabled={busy || !!cantToggle(i)} title={cantToggle(i) ?? status(i)} onToggle={() => void toggle(i)} />) },
     { key: "scope", title: "For", width: 100, render: (i) => (i.scope === "allUsers" ? "All users" : "Current user") },
     { key: "source", title: "Started from", width: 140, render: (i) => i.source },
     { key: "safety", title: "Safety", width: 110, render: (i) => <SafetyIndicator level={i.safety.level} reason={i.safety.reason} /> },

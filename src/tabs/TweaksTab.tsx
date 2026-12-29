@@ -1,6 +1,6 @@
 // Tweaks: Windows settings Sift can turn on and off (src-tauri/src/tweaks.rs).
 //
-// Each row shows whether a tweak is on now. Ticking or unticking a row only marks a change;
+// Each row shows whether a tweak is on now. Its switch only marks a change;
 // nothing changes until Apply, which can make a restore point first and records everything
 // in File > Change history, where Undo puts back exactly what was there before. Review
 // tweaks are turned on only after a confirmation.
@@ -10,7 +10,7 @@ import { errorMessage } from "../lib/api";
 import { formatCount } from "../lib/format";
 import { applyTweaks, loadTweaks, openContextMenu, setState, useApp } from "../lib/store";
 import type { TweakApplies, TweakApplyReport, TweakGroup, TweakItem, TweakState } from "../lib/types";
-import { Dialog, EmptyState, InfoBar, PropRow, Splitter, ToolButton, ToolSep, usePaneWidth } from "../win/Controls";
+import { Dialog, EmptyState, InfoBar, PropRow, Splitter, ToolButton, ToolSep, usePaneWidth, Switch } from "../win/Controls";
 import { G, Glyph, SafetyIndicator, SafetyNote } from "../win/Glyph";
 import { ListView, type Column } from "../win/ListView";
 import { DetailsFrame, TabStatus, TabToolbar } from "./shared";
@@ -105,10 +105,7 @@ export function TweaksTab() {
         r.kind === "group" ? (
           <span className="truncate">{GROUPS[r.group].label}</span>
         ) : (
-          <>
-            <TweakCheck t={r.t} wanted={wanted(r.t)} disabled={!!r.t.unavailable || applying} onToggle={() => toggle(r.t)} />
-            <span className="truncate">{r.t.name}</span>
-          </>
+          <span className="truncate">{r.t.name}</span>
         ),
     },
     {
@@ -118,13 +115,19 @@ export function TweaksTab() {
       render: (r) => {
         if (r.kind === "group") return <span style={{ color: "var(--text-2)" }}>{`${r.on} of ${r.total} on`}</span>;
         const w = wanted(r.t);
-        if (r.t.id in marked && w != null && changes(r.t, w))
-          return (
-            <span style={{ color: "var(--accent)" }} title="Changes when you click Apply">
-              {STATE[r.t.state]} → {w ? "On" : "Off"}
-            </span>
-          );
-        return STATE[r.t.state];
+        const pendingHere = r.t.id in marked && w != null && changes(r.t, w);
+        return (
+          <>
+            <Switch on={w} label={r.t.name} disabled={!!r.t.unavailable || applying} title={r.t.unavailable ?? undefined} onToggle={() => toggle(r.t)} />
+            {pendingHere ? (
+              <span style={{ color: "var(--accent)" }} title={`${STATE[r.t.state]} now. Changes when you click Apply.`}>
+                Not applied
+              </span>
+            ) : (
+              w == null && STATE.partly
+            )}
+          </>
+        );
       },
     },
     { key: "applies", title: "Takes effect", width: 160, render: (r) => (r.kind === "tweak" ? APPLIES[r.t.applies].label : "") },
@@ -160,7 +163,7 @@ export function TweaksTab() {
           label={pending.length ? `Apply (${pending.length})` : "Apply"}
           onClick={() => setApplying(true)}
           disabled={pending.length === 0 || applying}
-          title={pending.length ? "Make the marked changes" : "Tick or untick tweaks to mark changes first"}
+          title={pending.length ? "Make the marked changes" : "Turn tweaks on or off to mark changes first"}
         />
         <ToolButton glyph={G.back} label="Discard changes" onClick={() => setMarked({})} disabled={pending.length === 0 || applying} />
         <ToolSep />
@@ -211,7 +214,7 @@ export function TweaksTab() {
               </div>
             ) : (
               <div className="p-3" style={{ color: "var(--text-2)" }}>
-                Select a tweak to see what it changes. Tick or untick tweaks, then click Apply: nothing changes before that.
+                Select a tweak to see what it changes. Use the switches, then click Apply: nothing changes before that.
               </div>
             )}
           </DetailsFrame>
@@ -235,23 +238,6 @@ export function TweaksTab() {
         </div>
       </TabStatus>
     </>
-  );
-}
-
-/** The row's checkbox: ticked means "on" once applied. Partly-on tweaks show a dash. */
-function TweakCheck({ t, wanted, disabled, onToggle }: { t: TweakItem; wanted: boolean | null; disabled: boolean; onToggle: () => void }) {
-  return (
-    <input
-      type="checkbox"
-      aria-label={`${t.name}: ${wanted == null ? "partly on" : wanted ? "on" : "off"}`}
-      checked={wanted === true}
-      ref={(el) => {
-        if (el) el.indeterminate = wanted == null;
-      }}
-      disabled={disabled}
-      title={t.unavailable ?? undefined}
-      onChange={onToggle}
-    />
   );
 }
 

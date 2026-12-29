@@ -1,6 +1,7 @@
 // Details-view list (like File Explorer's): sortable, resizable columns, virtualised rows,
 // keyboard navigation and context menus.
 
+import { formatBytes } from "../lib/format";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Face } from "./Face";
 import { G, Glyph } from "./Glyph";
@@ -248,5 +249,20 @@ export function ProportionBar({ fraction, color }: { fraction: number; color?: s
     <span className="bar" aria-hidden>
       <span style={{ width: `${Math.max(0, Math.min(1, fraction)) * 100}%`, ...(color ? { background: color, opacity: 1 } : null) }} />
     </span>
+  );
+}
+
+/** A size with a thin bar comparing it with the largest in the list. */
+export function SizeCell({ bytes, max, color }: { bytes: number | null | undefined; max: number; color?: string }) {
+  if (bytes == null) return null;
+  return (
+    <>
+      <span className="size-bar">
+        <ProportionBar fraction={bytes / (max || 1)} color={color} />
+      </span>
+      <span className="num shrink-0 text-right" style={{ minWidth: 56 }}>
+        {formatBytes(bytes)}
+      </span>
+    </>
   );
 }

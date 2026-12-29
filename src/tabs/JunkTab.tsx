@@ -11,7 +11,8 @@ import { copyText, measureJunk, notify, openContextMenu, useApp, setSelection } 
 import type { CleanProgress, CleanReport, JunkCategory, JunkLocation } from "../lib/types";
 import { Dialog, EmptyState, InfoBar, Splitter, ToolButton, ToolSep, usePaneWidth } from "../win/Controls";
 import { G, Glyph, SafetyIndicator, SafetyNote } from "../win/Glyph";
-import { ListView, type Column } from "../win/ListView";
+import { SegmentBar } from "../win/Charts";
+import { SizeCell, ListView, type Column } from "../win/ListView";
 import { DetailsFrame, TabStatus, TabToolbar, reveal } from "./shared";
 
 const CATEGORY_GLYPH: Record<string, string> = {
@@ -60,6 +61,8 @@ export function JunkTab() {
   }
   const sel = rows.find((r) => r.key === selected) ?? null;
   const chosen = (report?.categories ?? []).filter((c) => ticks.has(c.id));
+  const biggest = Math.max(1, ...(report?.categories ?? []).map((c) => c.bytes));
+  const foundBytes = (report?.categories ?? []).reduce((a, c) => a + c.bytes, 0);
   const chosenBytes = chosen.reduce((a, c) => a + c.bytes, 0);
 
   useEffect(() => {
@@ -121,7 +124,16 @@ export function JunkTab() {
       align: "right",
       render: (r) => formatCount(r.type === "category" ? r.cat.files : r.loc.files),
     },
-    { key: "size", title: "Size", width: 90, align: "right", render: (r) => formatBytes(r.type === "category" ? r.cat.bytes : r.loc.bytes) },
+    {
+      key: "size",
+      title: "Size",
+      width: 170,
+      align: "right",
+      render: (r) => {
+        const { bytes, level } = r.type === "category" ? r.cat : r.loc;
+        return <SizeCell bytes={bytes} max={biggest} color={`var(--${level})`} />;
+      },
+    },
     {
       key: "safety",
       title: "Safety",
@@ -212,10 +224,15 @@ export function JunkTab() {
             <div className="flex h-full flex-col gap-[11px] overflow-y-auto p-3">
               <fieldset className="group">
                 <legend>Selected to clean</legend>
-                <div className="text-[13px] font-semibold">{formatBytes(chosenBytes)}</div>
-                <div style={{ color: "var(--text-2)" }}>
-                  in {chosen.length} of {report.categories.length} categories
+                <div className="mb-[7px]">
+                  <span className="text-[13px] font-semibold">{formatBytes(chosenBytes)}</span>
+                  <span style={{ color: "var(--text-2)" }}> of {formatBytes(foundBytes)} found</span>
                 </div>
+                <SegmentBar
+                  label="Selected to clean"
+                  total={foundBytes}
+                  parts={chosen.map((c) => ({ key: c.id, label: c.name, bytes: c.bytes, color: `var(--${c.level})` }))}
+                />
                 <div className="mt-2 flex flex-col gap-[3px]">
                   {chosen.map((c) => (
                     <div key={c.id} className="flex items-center gap-2">

@@ -11,8 +11,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage } from "../lib/api";
 import { addPowerPlan, loadDns, loadFeatures, loadPanels, loadPower, loadRepairs, loadUpdates, notify, openContextMenu, runRepair, setDns, setFeature, setPowerPlan, setState, setUpdateMode, useApp } from "../lib/store";
 import type { DnsAdapter, DnsChoice, DnsPreset, FeatureItem, PanelItem, PolicyValue, PowerPlan, RepairItem, UpdateMode } from "../lib/types";
-import { Dialog, EmptyState, InfoBar, ProgressBar, PropRow, Splitter, ToolButton, ToolSep, usePaneWidth } from "../win/Controls";
-import { G, Glyph } from "../win/Glyph";
+import { Dialog, EmptyState, InfoBar, ProgressBar, PropRow, Splitter, ToolButton, ToolSep, usePaneWidth, Switch } from "../win/Controls";
+import { G, Glyph, RowGlyph, ShellIcon, StatusDot } from "../win/Glyph";
 import { formatDate } from "../lib/format";
 import { ListView, type Column } from "../win/ListView";
 import { DetailsFrame, TabStatus, TabToolbar } from "./shared";
@@ -57,7 +57,35 @@ const Hint = ({ children }: { children: ReactNode }) => (
 
 // ---------------------------------------------------------------- power plans
 
+/** Windows' own plans by id; plans added from them have new ids, so by English name too. */
+const planGlyph = (p: PowerPlan) =>
+  p.id.toLowerCase().startsWith("e9a42b02") || /ultimate/i.test(p.name)
+    ? G.bolt
+    : p.id.toLowerCase().startsWith("8c5e7fda") || /high perf/i.test(p.name)
+      ? G.speedHigh
+      : p.id.toLowerCase().startsWith("a1841308") || /saver/i.test(p.name)
+        ? G.battery
+        : G.speedMedium;
 const planStatus = (p: PowerPlan) => (p.active ? "In use" : p.added ? "Available" : "Not added");
+
+const FEATURE_GLYPHS: [RegExp, string][] = [
+  [/VM|Virtual|Hyper/i, G.pc],
+  [/Linux|Telnet/i, G.terminal],
+  [/NetFx/i, G.code],
+  [/DirectPlay/i, G.game],
+  [/Media/i, G.media],
+  [/Print/i, G.printer],
+  [/ProjFS/i, G.folder],
+  [/NFS|SMB/i, G.network],
+];
+const featureGlyph = (id: string) => FEATURE_GLYPHS.find(([re]) => re.test(id))?.[1] ?? G.apps;
+
+const REPAIR_GLYPHS: Record<string, string> = {
+  "check-image": G.shield,
+  "check-files": G.search,
+  "flush-dns": G.broom,
+  "reset-network": G.network,
+};
 
 function PowerView() {
   const power = useApp((s) => s.power);
@@ -79,8 +107,13 @@ function PowerView() {
   };
 
   const columns: Column<PowerPlan>[] = [
-    { key: "name", title: "Power plan", width: 260, render: (p) => <span className="truncate">{p.name}</span> },
-    { key: "status", title: "Status", width: 120, render: planStatus },
+    { key: "name", title: "Power plan", width: 260, render: (p) => (
+        <>
+          <RowGlyph g={planGlyph(p)} />
+          <span className="truncate">{p.name}</span>
+        </>
+      ) },
+    { key: "status", title: "Status", width: 120, render: (p) => <StatusDot on={p.active}>{planStatus(p)}</StatusDot> },
     { key: "about", title: "Description", width: 460, render: (p) => <span className="truncate">{p.description}</span>, tip: (p) => p.description },
   ];
 
@@ -171,8 +204,13 @@ function DnsView() {
     a.choice === "automatic" ? "From the network" : (presets.find((p) => p.id === a.choice)?.name ?? "Custom");
 
   const columns: Column<DnsAdapter>[] = [
-    { key: "name", title: "Network adapter", width: 220, render: (a) => <span className="truncate">{a.name}</span> },
-    { key: "status", title: "Status", width: 120, render: (a) => (a.connected ? "Connected" : "Not connected") },
+    { key: "name", title: "Network adapter", width: 220, render: (a) => (
+        <>
+          <RowGlyph g={/wi-?fi|wireless|wlan|802\.11/i.test(`${a.name} ${a.device}`) ? G.wifi : G.ethernet} />
+          <span className="truncate">{a.name}</span>
+        </>
+      ) },
+    { key: "status", title: "Status", width: 130, render: (a) => <StatusDot on={a.connected}>{a.connected ? "Connected" : "Not connected"}</StatusDot> },
     { key: "dns", title: "DNS", width: 190, render: choice },
     { key: "servers", title: "Servers in use", width: 300, render: (a) => <span className="truncate">{a.inUse.join(", ")}</span>, tip: (a) => a.inUse.join(", ") },
   ];
@@ -379,8 +417,13 @@ function UpdatesView() {
   const paused = u?.pausedUntil && Date.parse(u.pausedUntil) > Date.now() ? formatDate(Date.parse(u.pausedUntil)) : null;
 
   const columns: Column<UpdateChoice>[] = [
-    { key: "name", title: "Setting", width: 200, render: (r) => r.name },
-    { key: "status", title: "Status", width: 110, render: (r) => (u?.mode === r.mode ? "In use" : r.mode === "delayed" && u?.unavailable ? "Not available" : "") },
+    { key: "name", title: "Setting", width: 200, render: (r) => (
+        <>
+          <RowGlyph g={r.mode === "delayed" ? G.calendar : G.refresh} />
+          <span className="truncate">{r.name}</span>
+        </>
+      ) },
+    { key: "status", title: "Status", width: 110, render: (r) => (u?.mode === r.mode ? <StatusDot on>In use</StatusDot> : r.mode === "delayed" && u?.unavailable ? "Not available" : "") },
     { key: "feature", title: "New Windows versions", width: 210, render: (r) => r.feature },
     { key: "quality", title: "Monthly and security updates", width: 220, render: (r) => r.quality },
   ];
@@ -561,8 +604,18 @@ function FeaturesView() {
   const ask = (f: FeatureItem) => !cant(f) && setAsking(f);
 
   const columns: Column<FeatureItem>[] = [
-    { key: "name", title: "Windows feature", width: 260, render: (f) => <span className="truncate">{f.name}</span> },
-    { key: "status", title: "Status", width: 140, render: status },
+    { key: "name", title: "Windows feature", width: 260, render: (f) => (
+        <>
+          <RowGlyph g={featureGlyph(f.id)} />
+          <span className="truncate">{f.name}</span>
+        </>
+      ) },
+    { key: "status", title: "Status", width: 150, render: (f) => (
+        <>
+          <Switch on={f.id in pending ? pending[f.id] : f.on} label={f.name} disabled={!!cant(f)} title={cant(f) ?? undefined} onToggle={() => ask(f)} />
+          {(job?.id === f.id || f.id in pending) && <span className="truncate">{job?.id === f.id ? "Changing…" : "After a restart"}</span>}
+        </>
+      ) },
     { key: "about", title: "What it's for", width: 460, render: (f) => <span className="truncate">{f.description}</span>, tip: (f) => f.description },
   ];
 
@@ -661,9 +714,14 @@ function RepairsView() {
   };
 
   const columns: Column<RepairItem>[] = [
-    { key: "name", title: "Check or repair", width: 240, render: (r) => <span className="truncate">{r.name}</span> },
+    { key: "name", title: "Check or repair", width: 240, render: (r) => (
+        <>
+          <RowGlyph g={REPAIR_GLYPHS[r.id] ?? G.repair} />
+          <span className="truncate">{r.name}</span>
+        </>
+      ) },
     { key: "time", title: "Usually takes", width: 170, render: (r) => r.time },
-    { key: "status", title: "Status", width: 100, render: status },
+    { key: "status", title: "Status", width: 110, render: (r) => (status(r) ? <StatusDot on={job?.id === r.id || !!results[r.id]?.report.ok}>{status(r)}</StatusDot> : null) },
     { key: "about", title: "What it does", width: 440, render: (r) => <span className="truncate">{r.description}</span>, tip: (r) => r.description },
   ];
 
@@ -767,7 +825,12 @@ function ToolsView() {
   const sel = list.find((p) => p.id === selected) ?? null;
 
   const columns: Column<ToolRow>[] = [
-    { key: "name", title: "Tool", width: 260, render: (r) => <span className="truncate">{r.group ? r.name : r.panel.name}</span> },
+    { key: "name", title: "Tool", width: 260, render: (r) => (
+        <>
+          {!r.group && <ShellIcon req={{ kind: "file", value: r.panel.path }} fallback={G.settings} />}
+          <span className="truncate">{r.group ? r.name : r.panel.name}</span>
+        </>
+      ) },
     { key: "about", title: "What it's for", width: 520, render: (r) => (r.group ? "" : <span className="truncate">{r.panel.description}</span>) },
   ];
 
