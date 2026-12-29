@@ -86,7 +86,7 @@ A traditional Windows desktop layout, following Microsoft's Win32 guidelines (Se
 | Installed Apps | Desktop and Microsoft Store apps: name, publisher, source, install date, size, version, safety; Uninstall | Uninstall registry keys (+ measured folder size from scans); Windows' package manager for Store and other packaged apps |
 | Startup | Show: startup apps with the enabled state Task Manager uses; scheduled tasks; services. Enable/Disable, or Automatic/Manual for services | Run keys, Startup folders, `StartupApproved`; Task Scheduler (COM); Service Control Manager |
 | Tweaks | Windows settings in groups (File Explorer, taskbar, privacy and more): on, off or partly on; tick to change, then Apply | Registry values the Settings app and Group Policy use |
-| System | Show: power plans; DNS servers per network adapter; Windows' own settings windows and tools | Power management API; IP Helper API; a fixed list of Windows programs |
+| System | Show: power plans; DNS servers per network adapter; Windows features; repairs; Windows' own settings windows and tools | Power management API; IP Helper API; WMI and DISM; sfc, DISM, netsh and ipconfig; a fixed list of Windows programs |
 | Large Files | Largest files by size and type | Scan database |
 | Duplicates | Same-size candidates, verified byte for byte on request | Scan database + read-only file comparison |
 | Empty Folders | Topmost folders with no files or links anywhere inside | Scan database |
@@ -216,7 +216,7 @@ cargo test tweaks::tests::this_pc -- --ignored --nocapture
 
 ## System
 
-The System tab has three lists, picked with **Show**:
+The System tab has five lists, picked with **Show**:
 
 - **Power plans** (`src-tauri/src/power.rs`): the plans on this PC and the one in use, with
   **Use this plan** to switch. High performance, Ultimate Performance and Power saver are
@@ -229,6 +229,19 @@ The System tab has three lists, picked with **Show**:
   network's servers again, for IPv4 and IPv6 together: if one can't be set, the other is put
   back. Needs Windows 10 version 2004 or later. Sift only stores the setting; it never
   contacts a DNS server itself.
+- **Windows features** (`src-tauri/src/features.rs`): 15 optional parts of Windows people look
+  for (Windows Sandbox, WSL, Hyper-V, .NET Framework 3.5, SMB 1.0 and others), those this
+  edition has, with whether each is on (read through WMI). Turning one on or off runs
+  Windows' `Dism.exe`; Windows may download the feature from Windows Update and may need a
+  restart to finish. Changes other programs would notice need a confirmation first. These
+  aren't in the change history: turn the feature back here instead.
+- **Repairs** (`src-tauri/src/repair.rs`): check or repair system files (`sfc`), check or repair
+  the Windows image (DISM), clear the DNS cache, and reset network settings (`netsh`). The
+  checks change nothing. Repairs that do need a confirmation and can't be undone. Results are
+  shown in the tool's own words. There's no Windows Update reset, because that means stopping
+  Windows' services.
+- Features and repairs run one at a time (`src-tauri/src/jobs.rs`), from fixed lists: the UI
+  sends an id, never a command. They go on when another tab is shown, and scans still work.
 - **Windows tools** (`src-tauri/src/panels.rs`): Control Panel pages and tools such as Device
   Manager, opened from a fixed list. Tools this edition of Windows doesn't have aren't shown.
 
@@ -507,6 +520,9 @@ src-tauri/src/
   tweaks/catalog.rs   the tweaks: each one's registry values, safety and when it applies
   power.rs       power plans: list, switch, add the ones Windows ships
   dns.rs         DNS servers per network adapter
+  features.rs    optional Windows features: state from WMI, on/off through DISM
+  repair.rs      Windows' own checks and repairs, from a fixed list
+  jobs.rs        runs a Windows command-line tool: progress, output, exit code
   panels.rs      Windows' own settings windows and tools, opened by id
   changes.rs     change history: what each change replaced, undo with a changed-since check
   restore.rs     Windows restore points (System Restore), System Protection settings

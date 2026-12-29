@@ -35,7 +35,7 @@ tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
 # Already in the build through Tauri; these features add Windows' package manager (Store
-# apps) and Task Scheduler (scheduled tasks).
+# apps), Task Scheduler (scheduled tasks) and WMI (Windows features).
 windows = { version = "0.62", features = [
     "ApplicationModel",
     "Management_Deployment",
@@ -43,11 +43,14 @@ windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_System_Com",
     "Win32_System_Ole",
+    "Win32_System_Rpc",
     "Win32_System_TaskScheduler",
     "Win32_System_Variant",
+    "Win32_System_Wmi",
 ] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Globalization",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_NetworkManagement_IpHelper",

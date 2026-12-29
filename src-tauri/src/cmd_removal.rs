@@ -8,6 +8,8 @@
 //! - making a service start automatically or manually (`services::set_automatic`);
 //! - turning tweaks on or off (`tweaks::apply`, registry values from its catalog);
 //! - switching or adding a power plan (`power`) and setting an adapter's DNS servers (`dns`);
+//! - turning a Windows feature on or off (`features`) and running one of Windows' own repairs
+//!   (`repair`), each from a fixed list, through Windows' own tools (`jobs`);
 //! - starting an app's own uninstaller (`uninstall`, from an app id);
 //! - undoing a recorded change (`changes::undo`) and making a restore point (`restore`);
 //! - removing what an uninstalled app left behind (`leftovers`, from item ids of the last
@@ -28,10 +30,13 @@ use crate::commands::{AppState, blocking};
 use crate::db;
 use crate::dns::{self, Adapter, DnsChoice, PresetInfo};
 use crate::error::{AppError, AppResult};
+use crate::features::{self, FeatureItem, FeatureReport};
+use crate::jobs::JobProgress;
 use crate::leftovers::tracking::{self, RecordedInstall, TrackResult};
 use crate::leftovers::{self, LeftoverRemoval, LeftoverScan, UninstalledApp};
 use crate::power::{self, PowerPlan};
 use crate::removal::{self, LogEntry, RemovalMode, RemovalPlan, RemovalReport};
+use crate::repair::{self, RepairItem, RepairReport};
 use crate::restore::{self, RestorePoint};
 use crate::safety;
 use crate::services::{self, ServiceItem};
@@ -341,6 +346,49 @@ pub async fn set_dns(state: State<'_, AppState>, id: String, choice: DnsChoice) 
     blocking(move || {
         let (name, changes) = dns::set(&id, &choice)?;
         Ok(record_system(&db_path, &format!("DNS servers for {name}"), &changes))
+    })
+    .await
+}
+
+/// One Windows tool at a time: DISM and sfc refuse to run side by side.
+fn tool_guard(state: &AppState) -> AppResult<BusyGuard> {
+    let busy = state.tool_busy.clone();
+    if busy.swap(true, Ordering::SeqCst) {
+        return Err(AppError::InvalidInput("Sift is already running a Windows tool. Wait for it to finish.".into()));
+    }
+    Ok(BusyGuard(busy))
+}
+
+#[tauri::command]
+pub async fn list_features() -> AppResult<Vec<FeatureItem>> {
+    blocking(features::list).await
+}
+
+/// Turn a Windows feature on or off. One with a warning needs `acknowledge`.
+#[tauri::command]
+pub async fn set_feature(state: State<'_, AppState>, id: String, on: bool, acknowledge: bool, on_progress: Channel<JobProgress>) -> AppResult<FeatureReport> {
+    let _guard = tool_guard(&state)?;
+    blocking(move || {
+        features::set(&id, on, acknowledge, &mut |p| {
+            let _ = on_progress.send(p);
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn list_repairs() -> Vec<RepairItem> {
+    repair::list()
+}
+
+/// Run one of Windows' own checks or repairs. One with a warning needs `acknowledge`.
+#[tauri::command]
+pub async fn run_repair(state: State<'_, AppState>, id: String, acknowledge: bool, on_progress: Channel<JobProgress>) -> AppResult<RepairReport> {
+    let _guard = tool_guard(&state)?;
+    blocking(move || {
+        repair::run(&id, acknowledge, &mut |p| {
+            let _ = on_progress.send(p);
+        })
     })
     .await
 }

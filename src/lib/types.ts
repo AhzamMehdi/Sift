@@ -610,6 +610,33 @@ export interface PanelItem {
   path: string;
 }
 
+/** An optional Windows feature (src-tauri/src/features.rs). */
+export interface FeatureItem {
+  id: string;
+  name: string;
+  description: string;
+  on: boolean;
+  /** What to know before turning it on or off; needs a confirmation. */
+  onWarning: string | null;
+  offWarning: string | null;
+}
+
+/** One of Windows' own checks and repairs (src-tauri/src/repair.rs). */
+export interface RepairItem {
+  id: string;
+  name: string;
+  description: string;
+  time: string;
+  warning: string | null;
+}
+
+export interface RepairReport {
+  ok: boolean;
+  restart: boolean;
+  /** What the Windows tools said. */
+  lines: string[];
+}
+
 /** What an uninstalled app left behind (src-tauri/src/leftovers.rs). */
 export type LeftoverKind = "folder" | "shortcut" | "registryKey" | "registryValue" | "task" | "service";
 

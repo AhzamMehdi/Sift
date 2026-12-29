@@ -24,6 +24,9 @@ import type {
   DnsChoice,
   DnsInfo,
   PanelItem,
+  FeatureItem,
+  RepairItem,
+  RepairReport,
   PowerPlan,
   StartupItem,
   SystemInfo,
@@ -76,7 +79,7 @@ export interface Settings {
 }
 
 export type StartupView = "apps" | "tasks" | "services";
-export type SystemView = "power" | "dns" | "tools";
+export type SystemView = "power" | "dns" | "features" | "repairs" | "tools";
 
 const DEFAULTS: Settings = {
   theme: "dark",
@@ -172,6 +175,15 @@ export interface AppState {
   power: Loadable<PowerPlan[]>;
   dns: Loadable<DnsInfo>;
   panels: Loadable<PanelItem[]>;
+  features: Loadable<FeatureItem[]>;
+  repairs: Loadable<RepairItem[]>;
+  /** The Windows tool running now (one at a time). It goes on when another tab is shown. */
+  job: { id: string; label: string; percent: number | null } | null;
+  /** Features Windows finishes changing after a restart: id → on. */
+  featuresPending: Record<string, boolean>;
+  repairSelected: string | null;
+  /** The last result of each repair, until Sift closes. */
+  repairResults: Record<string, { atMs: number; report: RepairReport }>;
   junk: Loadable<JunkReport>;
   dialog: DialogId;
   notice: { kind: "error" | "info"; text: string; action?: NoticeAction } | null;
@@ -218,6 +230,12 @@ let state: AppState = {
   power: { data: null, loading: false, error: null },
   dns: { data: null, loading: false, error: null },
   panels: { data: null, loading: false, error: null },
+  features: { data: null, loading: false, error: null },
+  repairs: { data: null, loading: false, error: null },
+  job: null,
+  featuresPending: {},
+  repairResults: {},
+  repairSelected: null,
   junk: { data: null, loading: false, error: null },
   dialog: null,
   notice: null,
@@ -372,7 +390,7 @@ export async function refreshScans() {
   }
 }
 
-async function loadInto<K extends "apps" | "startup" | "tasks" | "services" | "tweaks" | "power" | "dns" | "panels" | "junk">(key: K, fn: () => Promise<NonNullable<AppState[K]["data"]>>) {
+async function loadInto<K extends "apps" | "startup" | "tasks" | "services" | "tweaks" | "power" | "dns" | "panels" | "features" | "repairs" | "junk">(key: K, fn: () => Promise<NonNullable<AppState[K]["data"]>>) {
   setState({ [key]: { ...state[key], loading: true, error: null } } as Partial<AppState>);
   try {
     const data = await fn();
@@ -545,6 +563,48 @@ export function afterUndo(area: ChangeArea | null) {
 export const loadPower = () => loadInto("power", api.powerPlans);
 export const loadDns = () => loadInto("dns", api.dns);
 export const loadPanels = () => loadInto("panels", api.panels);
+
+export const loadFeatures = () => loadInto("features", api.features);
+export const loadRepairs = () => loadInto("repairs", api.repairs);
+
+/** Run a Windows tool as the current job. */
+async function runJob<T>(id: string, label: string, run: (onProgress: (percent: number) => void) => Promise<T>): Promise<T | null> {
+  if (state.job) return null;
+  setState({ job: { id, label, percent: null } });
+  try {
+    return await run((percent) => state.job && setState({ job: { ...state.job, percent } }));
+  } catch (e) {
+    notify("error", errorMessage(e));
+    return null;
+  } finally {
+    setState({ job: null });
+  }
+}
+
+export async function setFeature(f: FeatureItem, on: boolean, acknowledge: boolean) {
+  const r = await runJob(f.id, `Turning ${on ? "on" : "off"} ${f.name}`, (p) => api.setFeature(f.id, on, acknowledge, p));
+  if (r) {
+    if (r.restart) setState({ featuresPending: { ...state.featuresPending, [f.id]: on } });
+    notify("info", r.restart ? `${f.name} turns ${on ? "on" : "off"} when you restart the PC.` : `${f.name} is ${on ? "on" : "off"}.`);
+  }
+  // Also after an error: other features may have changed with it.
+  await loadFeatures();
+}
+
+export async function runRepair(item: RepairItem, acknowledge: boolean) {
+  const report = await runJob(item.id, item.name, (p) => api.runRepair(item.id, acknowledge, p));
+  if (!report) return;
+  setState({ repairResults: { ...state.repairResults, [item.id]: { atMs: Date.now(), report } } });
+  const end = !report.ok ? " ended with something to look at." : report.restart ? " finished. Restart the PC to complete it." : " finished.";
+  notify(report.ok ? "info" : "error", `${item.name}${end}`, {
+    label: "Show result",
+    run: () => {
+      updateSettings({ systemView: "repairs" });
+      setState({ repairSelected: item.id });
+      setTab("system");
+    },
+  });
+}
 
 async function changePower(change: () => Promise<number | null>, done: string) {
   try {

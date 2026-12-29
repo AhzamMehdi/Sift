@@ -23,6 +23,9 @@ import type {
   DnsChoice,
   DnsInfo,
   PanelItem,
+  FeatureItem,
+  RepairItem,
+  RepairReport,
   PowerPlan,
   TrayAction,
   Category,
@@ -69,6 +72,12 @@ export function errorCode(e: unknown): string | null {
 export function errorMessage(e: unknown): string {
   if (e && typeof e === "object" && "message" in e) return String((e as AppError).message);
   return String(e);
+}
+
+function percentChannel(onProgress: (percent: number) => void) {
+  const channel = new Channel<{ percent: number }>();
+  channel.onmessage = (p) => onProgress(p.percent);
+  return channel;
 }
 
 export const api = {
@@ -182,6 +191,12 @@ export const api = {
   addPowerPlan: (id: string) => invoke<number | null>("add_power_plan", { id }),
   dns: () => invoke<DnsInfo>("list_dns"),
   setDns: (id: string, choice: DnsChoice) => invoke<number | null>("set_dns", { id, choice }),
+  features: () => invoke<FeatureItem[]>("list_features"),
+  setFeature: (id: string, on: boolean, acknowledge: boolean, onProgress: (percent: number) => void) =>
+    invoke<{ restart: boolean }>("set_feature", { id, on, acknowledge, onProgress: percentChannel(onProgress) }),
+  repairs: () => invoke<RepairItem[]>("list_repairs"),
+  runRepair: (id: string, acknowledge: boolean, onProgress: (percent: number) => void) =>
+    invoke<RepairReport>("run_repair", { id, acknowledge, onProgress: percentChannel(onProgress) }),
   panels: () => invoke<PanelItem[]>("list_panels"),
   openPanel: (id: string) => invoke<void>("open_panel", { id }),
   listChanges: (limit = 300) => invoke<ChangeSetInfo[]>("list_changes", { limit }),

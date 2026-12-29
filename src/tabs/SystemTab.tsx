@@ -1,15 +1,19 @@
-// System: power plans, DNS servers and Windows' own tools, picked with Show.
+// System: power plans, DNS servers, Windows features, repairs and Windows' own tools, picked
+// with Show.
 //
 // Power plan and DNS changes are recorded in File > Change history with what they replaced,
-// so Undo puts it back (src-tauri/src/power.rs, dns.rs). Windows tools only open
+// so Undo puts it back (src-tauri/src/power.rs, dns.rs). Features and repairs run Windows'
+// own command-line tools, one at a time, with progress above the list (features.rs,
+// repair.rs, jobs.rs); they go on when another tab is shown. Windows tools only open
 // (panels.rs); Sift changes nothing there.
 
 import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage } from "../lib/api";
-import { addPowerPlan, loadDns, loadPanels, loadPower, notify, openContextMenu, setDns, setPowerPlan, setState, updateSettings, useApp, type SystemView } from "../lib/store";
-import type { DnsAdapter, DnsChoice, DnsPreset, PanelItem, PowerPlan } from "../lib/types";
-import { Dialog, EmptyState, InfoBar, PropRow, Splitter, ToolButton, ToolSep, usePaneWidth } from "../win/Controls";
-import { G } from "../win/Glyph";
+import { addPowerPlan, loadDns, loadFeatures, loadPanels, loadPower, loadRepairs, notify, openContextMenu, runRepair, setDns, setFeature, setPowerPlan, setState, updateSettings, useApp, type SystemView } from "../lib/store";
+import type { DnsAdapter, DnsChoice, DnsPreset, FeatureItem, PanelItem, PowerPlan, RepairItem } from "../lib/types";
+import { Dialog, EmptyState, InfoBar, ProgressBar, PropRow, Splitter, ToolButton, ToolSep, usePaneWidth } from "../win/Controls";
+import { G, Glyph } from "../win/Glyph";
+import { formatDate } from "../lib/format";
 import { ListView, type Column } from "../win/ListView";
 import { DetailsFrame, TabStatus, TabToolbar } from "./shared";
 import { AdminDialog, plural } from "./startupShared";
@@ -17,6 +21,8 @@ import { AdminDialog, plural } from "./startupShared";
 export function SystemTab() {
   const view = useApp((s) => s.settings.systemView);
   if (view === "dns") return <DnsView />;
+  if (view === "features") return <FeaturesView />;
+  if (view === "repairs") return <RepairsView />;
   if (view === "tools") return <ToolsView />;
   return <PowerView />;
 }
@@ -29,6 +35,8 @@ function SystemViewPicker() {
       <select className="combo" value={view} onChange={(e) => updateSettings({ systemView: e.target.value as SystemView })} aria-label="Show">
         <option value="power">Power plans</option>
         <option value="dns">DNS servers</option>
+        <option value="features">Windows features</option>
+        <option value="repairs">Repairs</option>
         <option value="tools">Windows tools</option>
       </select>
     </>
@@ -330,6 +338,269 @@ function DnsDialog({ adapter, presets, onClose }: { adapter: DnsAdapter; presets
         </p>
       )}
     </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------- Windows features and repairs
+
+/** The Windows tool running now. */
+function JobBar() {
+  const job = useApp((s) => s.job);
+  if (!job) return null;
+  return (
+    <div className="pt-[10px]">
+      <InfoBar kind="info">
+        <div className="flex items-center gap-[11px]">
+          <span>
+            {job.label}…{job.percent != null && ` ${Math.floor(job.percent)}%`}
+          </span>
+          <ProgressBar width={180} value={job.percent == null ? null : job.percent / 100} label={job.label} />
+          <span style={{ color: "var(--text-2)" }}>You can use other tabs meanwhile. Keep Sift open.</span>
+        </div>
+      </InfoBar>
+    </div>
+  );
+}
+
+/** Confirm running a Windows tool; with a warning, only after ticking that it was read. */
+function RunDialog({ title, action, warning, onRun, onClose, children }: { title: string; action: string; warning: string | null; onRun: () => void; onClose: () => void; children: ReactNode }) {
+  const [ack, setAck] = useState(false);
+  return (
+    <Dialog
+      title={title}
+      onClose={onClose}
+      width={460}
+      buttons={
+        <>
+          <button
+            type="button"
+            className={warning ? "btn" : "btn default"}
+            onClick={() => {
+              onClose();
+              onRun();
+            }}
+            disabled={!!warning && !ack}
+          >
+            {action}
+          </button>
+          <button type="button" className={warning ? "btn default" : "btn"} onClick={onClose}>
+            Cancel
+          </button>
+        </>
+      }
+    >
+      <div>{children}</div>
+      {warning && (
+        <>
+          <div className="mt-[11px] flex gap-[9px]">
+            <Glyph g={G.warning} size={16} style={{ color: "var(--review)", marginTop: 2 }} />
+            <span>{warning}</span>
+          </div>
+          <label className="mt-[11px] flex items-center gap-[7px]">
+            <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
+            I've read this and want to go on
+          </label>
+        </>
+      )}
+    </Dialog>
+  );
+}
+
+function FeaturesView() {
+  const features = useApp((s) => s.features);
+  const pending = useApp((s) => s.featuresPending);
+  const job = useApp((s) => s.job);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [asking, setAsking] = useState<FeatureItem | null>(null);
+  const [width, dragWidth] = usePaneWidth(320);
+  useLoaded(!!features.data, loadFeatures);
+
+  const rows = features.data ?? [];
+  const sel = rows.find((f) => f.id === selected) ?? null;
+  const status = (f: FeatureItem) =>
+    job?.id === f.id ? "Changing…" : f.id in pending ? `${pending[f.id] ? "On" : "Off"} after a restart` : f.on ? "On" : "Off";
+  const cant = (f: FeatureItem) =>
+    job ? "Wait for the Windows tool that's running to finish." : f.id in pending ? "Restart the PC to finish the last change first." : null;
+  const ask = (f: FeatureItem) => !cant(f) && setAsking(f);
+
+  const columns: Column<FeatureItem>[] = [
+    { key: "name", title: "Windows feature", width: 260, render: (f) => <span className="truncate">{f.name}</span> },
+    { key: "status", title: "Status", width: 140, render: status },
+    { key: "about", title: "What it's for", width: 460, render: (f) => <span className="truncate">{f.description}</span>, tip: (f) => f.description },
+  ];
+
+  return (
+    <>
+      <TabToolbar>
+        <SystemViewPicker />
+        <ToolSep />
+        <ToolButton glyph={G.power} label={sel?.on ? "Turn off…" : "Turn on…"} onClick={() => sel && ask(sel)} disabled={!sel || !!cant(sel)} title={(sel && cant(sel)) ?? undefined} />
+        <ToolButton glyph={G.more} label="All Windows features" onClick={() => void openPanel("windows-features")} title="Open Windows' own list, with every feature" />
+        <ToolSep />
+        <ToolButton glyph={G.refresh} label="Refresh" showLabel={false} onClick={() => void loadFeatures()} title="Refresh (F5)" />
+      </TabToolbar>
+      <JobBar />
+      {features.error && <InfoBar>{features.error}</InfoBar>}
+      {!features.data ? (
+        <EmptyState title={features.loading ? "Reading Windows features…" : "Windows features could not be read"} />
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          <ListView
+            id="features"
+            ariaLabel="Windows features"
+            className="min-h-0 min-w-0 flex-1"
+            columns={columns}
+            rows={rows}
+            rowKey={(f) => f.id}
+            selected={selected}
+            onSelect={(f) => setSelected(f.id)}
+            onActivate={ask}
+            onContextMenu={(f, e) => f && openContextMenu(e, [{ label: f.on ? "Turn &off…" : "Turn &on…", disabled: !!cant(f), title: cant(f) ?? undefined, onClick: () => ask(f) }])}
+            empty="This edition of Windows has none of the features Sift lists."
+          />
+          <Splitter direction="vertical" onDrag={dragWidth} />
+          <DetailsFrame width={width}>
+            {sel ? (
+              <div className="flex h-full flex-col overflow-y-auto p-3">
+                <div className="selectable break-words text-[13px] font-semibold">{sel.name}</div>
+                <p className="mt-2">{sel.description}</p>
+                <div className="mt-3 border-t pt-2" style={{ borderColor: "var(--line)" }}>
+                  <PropRow label="Status">{status(sel)}</PropRow>
+                  <PropRow label="Windows name">
+                    <span className="break-all">{sel.id}</span>
+                  </PropRow>
+                </div>
+                {(sel.on ? sel.offWarning : sel.onWarning) && (
+                  <p className="mt-3">
+                    <b>Before turning it {sel.on ? "off" : "on"}:</b> {sel.on ? sel.offWarning : sel.onWarning}
+                  </p>
+                )}
+                <div className="mt-3" style={{ color: "var(--text-2)" }}>
+                  Windows makes this change, so it isn't in Sift's change history. To go back, turn it {sel.on ? "on" : "off"} again here.
+                </div>
+              </div>
+            ) : (
+              <Hint>Optional parts of Windows. Select one to see what it's for.</Hint>
+            )}
+          </DetailsFrame>
+        </div>
+      )}
+      {asking && (
+        <RunDialog
+          title={`Turn ${asking.on ? "off" : "on"} a Windows feature`}
+          action={asking.on ? "Turn off" : "Turn on"}
+          warning={asking.on ? asking.offWarning : asking.onWarning}
+          onRun={() => void setFeature(asking, !asking.on, true)}
+          onClose={() => setAsking(null)}
+        >
+          Turn {asking.on ? "off" : "on"} <b>{asking.name}</b>? This can take a few minutes, and Windows may need a restart to finish.
+          {!asking.on && " Windows may download the feature from Windows Update, and also turns on any features it needs."}
+        </RunDialog>
+      )}
+      <TabStatus>
+        <div className="min-w-0 flex-1">
+          {plural(rows.length, "Windows feature")}, {rows.filter((f) => f.on).length} on
+        </div>
+      </TabStatus>
+    </>
+  );
+}
+
+function RepairsView() {
+  const repairs = useApp((s) => s.repairs);
+  const results = useApp((s) => s.repairResults);
+  const job = useApp((s) => s.job);
+  const selected = useApp((s) => s.repairSelected);
+  const [asking, setAsking] = useState<RepairItem | null>(null);
+  const [width, dragWidth] = usePaneWidth(360);
+  useLoaded(!!repairs.data, loadRepairs);
+
+  const rows = repairs.data ?? [];
+  const sel = rows.find((r) => r.id === selected) ?? null;
+  const result = sel ? results[sel.id] : undefined;
+  const status = (r: RepairItem) => (job?.id === r.id ? "Running…" : results[r.id] ? (results[r.id].report.ok ? "Finished" : "See result") : "");
+  const start = (r: RepairItem) => {
+    if (job) return;
+    if (r.warning) setAsking(r);
+    else void runRepair(r, false);
+  };
+
+  const columns: Column<RepairItem>[] = [
+    { key: "name", title: "Check or repair", width: 240, render: (r) => <span className="truncate">{r.name}</span> },
+    { key: "time", title: "Usually takes", width: 170, render: (r) => r.time },
+    { key: "status", title: "Status", width: 100, render: status },
+    { key: "about", title: "What it does", width: 440, render: (r) => <span className="truncate">{r.description}</span>, tip: (r) => r.description },
+  ];
+
+  return (
+    <>
+      <TabToolbar>
+        <SystemViewPicker />
+        <ToolSep />
+        <ToolButton
+          glyph={G.play}
+          label={sel?.warning ? "Run…" : "Run"}
+          onClick={() => sel && start(sel)}
+          disabled={!sel || !!job}
+          title={job ? "Wait for the Windows tool that's running to finish." : undefined}
+        />
+      </TabToolbar>
+      <JobBar />
+      {repairs.error && <InfoBar>{repairs.error}</InfoBar>}
+      {!repairs.data ? (
+        <EmptyState title={repairs.loading ? "Loading…" : "Repairs could not be listed"} />
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          <ListView
+            id="repairs"
+            ariaLabel="Repairs"
+            className="min-h-0 min-w-0 flex-1"
+            columns={columns}
+            rows={rows}
+            rowKey={(r) => r.id}
+            selected={selected}
+            onSelect={(r) => setState({ repairSelected: r.id })}
+            onActivate={start}
+            onContextMenu={(r, e) => r && openContextMenu(e, [{ label: r.warning ? "&Run…" : "&Run", disabled: !!job, onClick: () => start(r) }])}
+          />
+          <Splitter direction="vertical" onDrag={dragWidth} />
+          <DetailsFrame width={width}>
+            {sel ? (
+              <div className="flex h-full flex-col overflow-y-auto p-3">
+                <div className="selectable break-words text-[13px] font-semibold">{sel.name}</div>
+                <p className="mt-2">{sel.description}</p>
+                {sel.warning && (
+                  <p className="mt-2">
+                    <b>Before you run it:</b> {sel.warning}
+                  </p>
+                )}
+                {result && (
+                  <div className="mt-3 border-t pt-2" style={{ borderColor: "var(--line)" }}>
+                    <div className="font-semibold">What Windows said</div>
+                    <div style={{ color: "var(--text-2)" }}>{formatDate(result.atMs)}</div>
+                    <div className="selectable mt-2 break-words">
+                      {result.report.lines.length ? result.report.lines.map((l, i) => <div key={i}>{l}</div>) : "Nothing."}
+                    </div>
+                    {!result.report.ok && <p className="mt-2">The tool reported a problem, or something it found. Its message is above.</p>}
+                    {result.report.restart && <p className="mt-2 font-semibold">Restart the PC to finish.</p>}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <Hint>Windows' own checks and repairs, for when Windows misbehaves. The checks change nothing, so start there.</Hint>
+            )}
+          </DetailsFrame>
+        </div>
+      )}
+      {asking && (
+        <RunDialog title={asking.name} action="Run" warning={asking.warning} onRun={() => void runRepair(asking, true)} onClose={() => setAsking(null)}>
+          {asking.description} This can't be undone.
+        </RunDialog>
+      )}
+      <TabStatus>
+        <div className="min-w-0 flex-1">{plural(rows.length, "check or repair", "checks and repairs")}</div>
+      </TabStatus>
+    </>
   );
 }
 

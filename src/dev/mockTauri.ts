@@ -218,6 +218,20 @@ let adapters: { id: string; name: string; device: string; connected: boolean; in
   { id: "{2}", name: "Ethernet", device: "Intel(R) Ethernet Connection I219-V", connected: false, inUse: ["8.8.8.8"], own: ["8.8.8.8"], choice: "custom" },
 ];
 
+let features = [
+  { id: "Containers-DisposableClientVM", name: "Windows Sandbox", description: "A throwaway copy of Windows in a window, for trying programs safely.", on: false, onWarning: "It turns on Windows' hypervisor.", offWarning: null },
+  { id: "NetFx3", name: ".NET Framework 3.5", description: "Runs older apps made for .NET 2.0, 3.0 and 3.5.", on: false, onWarning: null, offWarning: "Apps made for .NET 2.0 to 3.5 stop starting." },
+  { id: "TelnetClient", name: "Telnet Client", description: "The telnet command, for testing connections and old devices.", on: true, onWarning: "Telnet sends everything without encryption.", offWarning: null },
+];
+/** Send 0 to 100% over about a second through a Channel argument. */
+async function mockProgress(channel: any) {
+  const id = Number(String(channel?.id ?? channel).replace(/\D/g, ""));
+  for (let i = 0; i <= 4; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    callbacks.get(id)?.({ index: i, message: { percent: i * 25 } } as any);
+  }
+}
+
 const handlers: Record<string, (a: any) => unknown> = {
   vorp_session: () => ({ userId: "u1", username: "file_goblin", email: "goblin@example.com" }),
   vorp_report_usage: () => null,
@@ -389,6 +403,23 @@ const handlers: Record<string, (a: any) => unknown> = {
     adapters = adapters.map((x) => (x.id === a.id ? { ...x, own, inUse: own.length ? own : ["192.168.1.1"], choice: c.kind === "preset" ? c.id : c.kind } : x));
     const name = before.find((x) => x.id === a.id)!.name;
     return mockChange("system", `DNS servers for ${name}`, `${name}, IPv4 DNS servers: from the network → ${own.join(", ") || "from the network"}`, () => (adapters = before));
+  },
+  list_features: () => features,
+  set_feature: async (a) => {
+    await mockProgress(a.onProgress);
+    if (a.id === "NetFx3") throw { code: "invalid_input", message: "Windows didn't change .NET Framework 3.5. The source files could not be found." };
+    const restart = a.id !== "TelnetClient";
+    if (!restart) features = features.map((f) => (f.id === a.id ? { ...f, on: a.on } : f));
+    return { restart };
+  },
+  list_repairs: () => [
+    { id: "check-image", name: "Check the Windows image", description: "Asks Windows whether it has already noticed damage to the copy of its files it repairs itself from. Changes nothing.", time: "Seconds", warning: null },
+    { id: "check-files", name: "Check system files", description: "Compares Windows' protected files with their originals. Changes nothing.", time: "5 to 20 minutes", warning: null },
+    { id: "reset-network", name: "Reset network settings", description: "Puts Windows' network connections (Winsock and TCP/IP) back to how they were when Windows was installed.", time: "Seconds, then a restart", warning: "Fixed IP addresses and DNS servers set on this PC are lost, so note them down first." },
+  ],
+  run_repair: async (a) => {
+    await mockProgress(a.onProgress);
+    return { ok: true, restart: a.id === "reset-network", lines: a.id === "check-files" ? ["Windows Resource Protection did not find any integrity violations."] : ["The operation completed successfully."] };
   },
   list_panels: () => [
     { id: "control-panel", group: "controlPanel", name: "Control Panel", description: "All of the classic settings.", path: "C:\\Windows\\System32\\control.exe" },
