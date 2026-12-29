@@ -5,6 +5,7 @@ import type { DriveInfo } from "../lib/types";
 import type { MenuItem } from "../win/Menu";
 
 export function driveLabel(d: DriveInfo) {
+  if (d.driveType === "phone") return d.label ?? "Phone";
   const name = d.label ?? (d.driveType === "fixed" ? "Local Disk" : d.driveType === "removable" ? "Removable Disk" : d.driveType === "network" ? "Network Drive" : "Drive");
   return `${name} (${d.letter}:)`;
 }

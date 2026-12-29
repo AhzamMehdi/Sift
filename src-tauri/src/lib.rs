@@ -19,7 +19,9 @@ mod leftovers;
 mod model;
 mod packages;
 mod panels;
+mod phone;
 mod platform;
+mod plugged;
 mod power;
 mod removal;
 mod repair;
@@ -102,6 +104,7 @@ pub fn run() {
             app.manage(launch::LaunchScan(Mutex::new(launch_scan)));
             tray::setup(app.handle())?;
             closing::listen(app.handle());
+            plugged::listen(app.handle());
             cmd_system::show_window_fallback(app.handle());
             Ok(())
         })
@@ -128,6 +131,7 @@ pub fn run() {
             #[cfg(feature = "vorp")]
             update::install_update,
             commands::list_drives,
+            commands::list_phones,
             commands::list_scans,
             commands::get_scan,
             commands::start_scan,

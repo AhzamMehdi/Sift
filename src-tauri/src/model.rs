@@ -344,6 +344,8 @@ pub struct DriveInfo {
 pub enum DriveType {
     Fixed,
     Removable,
+    /// A phone, tablet or camera, read through `phone.rs`.
+    Phone,
     Network,
     Optical,
     RamDisk,

@@ -5,7 +5,7 @@ export type AccessStatus = "ok" | "denied" | "error";
 export type ScanState = "scanned" | "notFollowed" | "notScanned";
 export type ScanStatus = "running" | "completed" | "cancelled" | "failed";
 export type ScanPhase = "enumerating" | "finalizing";
-export type DriveType = "fixed" | "removable" | "network" | "optical" | "ramDisk" | "unknown";
+export type DriveType = "fixed" | "removable" | "phone" | "network" | "optical" | "ramDisk" | "unknown";
 export type SafetyLevel = "safe" | "review" | "protected";
 
 export type Category =
@@ -459,6 +459,8 @@ export interface RemovalPlan {
   items: PlannedItem[];
   /** Bytes in ready and review items. */
   bytes: number;
+  /** There is no Recycle Bin here (a phone). */
+  permanentOnly: boolean;
 }
 
 export type Outcome = "removed" | "partial" | "skipped" | "failed";

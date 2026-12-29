@@ -98,6 +98,7 @@ export const api = {
   // Scanning and browsing
   systemInfo: () => invoke<SystemInfo>("get_system_info"),
   listDrives: () => invoke<DriveInfo[]>("list_drives"),
+  listPhones: () => invoke<DriveInfo[]>("list_phones"),
   listScans: () => invoke<ScanSummary[]>("list_scans"),
   activeScan: () => invoke<ScanProgress | null>("get_active_scan"),
   cancelScan: (scanId: number) => invoke<boolean>("cancel_scan", { scanId }),

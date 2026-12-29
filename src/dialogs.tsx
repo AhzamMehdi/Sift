@@ -663,7 +663,7 @@ function RemoveDialog() {
   const request = useApp((s) => s.removal);
   const [plan, setPlan] = useState<RemovalPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [mode, setMode] = useState<RemovalMode>(request?.mode ?? "recycle");
+  const [chosen, setMode] = useState<RemovalMode>(request?.mode ?? "recycle");
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<RemovalReport | null>(null);
@@ -683,6 +683,7 @@ function RemoveDialog() {
     };
   }, [request]);
 
+  const mode: RemovalMode = plan?.permanentOnly ? "permanent" : chosen;
   const items = plan?.items ?? [];
   const removable = items.filter((i) => i.verdict === "ready" || i.verdict === "review");
   const review = items.filter((i) => i.verdict === "review");
@@ -759,7 +760,7 @@ function RemoveDialog() {
               ) : (
                 <div>
                   Permanently delete {itemsLabel(removable.length ? removable : gone)} ({formatBytes(plan.bytes)})?
-                  <div style={{ color: "var(--protected)", fontWeight: 600 }}>This can't be undone.</div>
+                  <div style={{ color: "var(--protected)", fontWeight: 600 }}>{plan.permanentOnly ? "A phone has no Recycle Bin, so this can't be undone." : "This can't be undone."}</div>
                 </div>
               )}
             </div>
@@ -785,7 +786,7 @@ function RemoveDialog() {
             </fieldset>
           )}
 
-          {actionable.length > 0 && (
+          {actionable.length > 0 && !plan.permanentOnly && (
             <fieldset className="group">
               <legend>How to remove</legend>
               <label className="flex items-center gap-[7px]">

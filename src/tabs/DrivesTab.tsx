@@ -17,6 +17,7 @@ import { driveLabel, scanTargets } from "./scanMenu";
 const TYPE_LABEL: Record<DriveInfo["driveType"], string> = {
   fixed: "Local disk",
   removable: "Removable disk",
+  phone: "Phone",
   network: "Network drive",
   optical: "CD/DVD drive",
   ramDisk: "RAM disk",
@@ -46,7 +47,7 @@ export function DrivesTab() {
   }, []);
 
   const list = drives ?? [];
-  const available = list.filter((d) => d.available && d.totalBytes != null);
+  const available = list.filter((d) => d.available && d.totalBytes != null && d.driveType !== "phone");
   const total = available.reduce((a, d) => a + (d.totalBytes ?? 0), 0);
   const used = available.reduce((a, d) => a + (d.usedBytes ?? 0), 0);
   const visibleApps = apps.data?.filter((a) => !a.hiddenReason).length;
@@ -72,8 +73,8 @@ export function DrivesTab() {
       { label: "&Open in Disk Analyzer", shortcut: "Enter", disabled: !s || s.status === "failed", onClick: () => open(d) },
       { label: s ? "&Rescan" : "&Scan", disabled: !d.available || runningScanId != null, onClick: () => void startScan(d.root).then(() => setTab("analyzer")) },
       { separator: true as const },
-      { label: "Show in File &Explorer", disabled: !d.available, onClick: () => reveal(d.root) },
-      { label: "P&roperties", shortcut: "Alt+Enter", disabled: !d.available, onClick: () => properties(d.root) },
+      { label: "Show in File &Explorer", disabled: !d.available || d.driveType === "phone", onClick: () => reveal(d.root) },
+      { label: "P&roperties", shortcut: "Alt+Enter", disabled: !d.available || d.driveType === "phone", onClick: () => properties(d.root) },
     ];
   };
 
@@ -84,7 +85,7 @@ export function DrivesTab() {
       width: 220,
       render: (d) => (
         <>
-          <ShellIcon req={d.available ? { kind: "drive", value: d.root } : null} fallback={G.drive} />
+          <ShellIcon req={d.available && d.driveType !== "phone" ? { kind: "drive", value: d.root } : null} fallback={d.driveType === "phone" ? G.phone : G.drive} />
           <span className="truncate">{driveLabel(d)}</span>
         </>
       ),
@@ -98,7 +99,7 @@ export function DrivesTab() {
       title: "Used",
       width: 260,
       render: (d) => {
-        if (!d.available || !d.totalBytes) return <span style={{ color: "var(--text-2)" }}>{d.error ? "Not available" : ""}</span>;
+        if (!d.available || !d.totalBytes) return <span className="truncate" title={d.error ?? undefined} style={{ color: "var(--text-2)" }}>{d.driveType === "phone" ? d.error : d.error ? "Not available" : ""}</span>;
         const frac = (d.usedBytes ?? 0) / d.totalBytes;
         const low = frac >= 0.9;
         return (
@@ -135,7 +136,7 @@ export function DrivesTab() {
         <ToolButton glyph={G.stop} label="Stop" onClick={() => void stopScan()} disabled={runningScanId == null} />
         <ToolSep />
         <ToolButton glyph={G.treemap} label="Open in Disk Analyzer" onClick={() => sel && open(sel)} disabled={!sel || !lastScanOf(scans, sel.root)} />
-        <ToolButton glyph={G.reveal} label="Show in Explorer" showLabel={false} onClick={() => sel && reveal(sel.root)} disabled={!sel?.available} />
+        <ToolButton glyph={G.reveal} label="Show in Explorer" showLabel={false} onClick={() => sel && reveal(sel.root)} disabled={!sel?.available || sel.driveType === "phone"} />
         <ToolSep />
         <ToolButton glyph={G.broom} label="Measure junk" onClick={() => void measureJunk()} disabled={junk.loading} />
         <ToolButton glyph={G.refresh} label="Refresh" showLabel={false} onClick={() => void refreshDrives()} title="Refresh (F5)" />

@@ -84,7 +84,7 @@ Ctrl+Page Down and Ctrl+Page Up a sub tab.
 
 | Tab | What it shows | Data source |
 | --- | --- | --- |
-| Disk > Drives | Capacity, free space, apps and junk at a glance | Win32 volume APIs |
+| Disk > Drives | Capacity, free space, apps and junk at a glance | Win32 volume APIs; Windows Portable Devices for phones |
 | Disk > Disk Analyzer | Tree list over a treemap, address bar, details pane, search | Scan database |
 | Disk > Large Files | Largest files by size and type | Scan database |
 | Disk > Duplicates | Same-size candidates, verified byte for byte on request | Scan database + read-only file comparison |
@@ -123,6 +123,37 @@ that changes files, and it re-plans every request from the scan database:
   and per-type bytes shrink, so the treemap and lists update without a rescan.
 - Every attempt and its outcome is kept in File > Removal history, which clearing scan
   history does not erase.
+
+## USB drives and phones
+
+USB sticks, memory cards and external disks have a drive letter, so Sift scans them and
+deletes from them like any other drive. "Scan all drives" includes them. The Drives list
+updates by itself when one is plugged in or removed (`src-tauri/src/plugged.rs`). Many of
+these drives have no Recycle Bin; Windows then asks before deleting permanently.
+
+Phones, tablets and cameras have no drive letter. `src-tauri/src/phone.rs` reads them through
+Windows Portable Devices (MTP), as File Explorer does. Unlock the phone and allow file
+transfer, and each of its storages appears in the Drives list.
+
+- A scan never changes the phone, and saves the same data as any other scan, so Disk
+  Analyzer, Large Files, Empty Folders and Insights all work.
+- Windows' driver asks a phone about files one at a time. Where the phone supports it, Sift
+  asks for whole folders instead (MTP GetObjectPropList, `src-tauri/src/phone/mtp.rs`): on
+  a OnePlus 13R, 62,000 files took about 4 minutes instead of 8. Windows allows that request
+  only on a connection that could also make changes, so `phone.rs` itself refuses to delete
+  unless the connection was opened for a confirmed deletion. Other devices, and folders that
+  refuse the request, are read the slower way.
+- If the phone is unplugged or locked halfway, the scan fails and the last good
+  one is kept.
+- **A phone has no Recycle Bin.** Deleting is always permanent, and always needs the "I've
+  checked" tick. The same checks run first: anything that changed since the scan is skipped.
+- The `Android` folder and its `data`, `obb` and `media` folders are Protected. Items the
+  phone doesn't allow to be deleted, and items that share a name in one folder, are left
+  alone.
+- An item only counts as deleted if the phone still answers and no longer has it, so
+  unplugging it halfway isn't mistaken for a deletion.
+- iPhones show Windows only their photos and videos, and may refuse deletion.
+- Not available for phones: Show in File Explorer, Properties, comparing duplicates.
 
 ## Junk cleaning
 

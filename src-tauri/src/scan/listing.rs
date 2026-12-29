@@ -9,9 +9,12 @@ use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use super::walker::timestamps;
 use crate::model::EntryKind;
+use crate::phone::{self, Phone};
 
 pub struct Item {
     pub name: OsString,
@@ -27,6 +30,8 @@ pub struct Item {
 /// Lists folders for one scan thread.
 pub struct Lister {
     with_ids: bool,
+    /// Set when scanning a phone; the error is why it could not be opened.
+    phone: Option<Result<Phone, String>>,
     /// `u64` so the records Windows writes are aligned.
     #[cfg(windows)]
     buf: Vec<u64>,
@@ -37,13 +42,24 @@ impl Lister {
     pub fn new(with_ids: bool) -> Self {
         Lister {
             with_ids,
+            phone: None,
             #[cfg(windows)]
             buf: if with_ids { vec![0; 8 * 1024] } else { Vec::new() },
         }
     }
 
+    /// For a storage of a phone. Call it on the thread that will use it.
+    pub fn for_phone(root: &str, cancel: Arc<AtomicBool>) -> Self {
+        Lister { phone: Some(phone::connect(root, phone::Access::Read, cancel).map_err(|e| e.to_string())), ..Self::new(false) }
+    }
+
     /// Everything in `dir`. Items that can't be read are left out; the count says how many.
     pub fn list(&mut self, dir: &Path) -> io::Result<(Vec<Item>, u64)> {
+        match &self.phone {
+            Some(Ok(phone)) => return phone.list(dir),
+            Some(Err(e)) => return Err(io::Error::other(e.clone())),
+            None => {}
+        }
         #[cfg(windows)]
         if self.with_ids {
             if let Ok(items) = windows_impl::list_with_ids(dir, &mut self.buf) {

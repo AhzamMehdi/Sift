@@ -99,6 +99,13 @@ pub async fn list_drives() -> AppResult<Vec<DriveInfo>> {
     blocking(|| Ok(platform::list_drives())).await
 }
 
+/// Phones, tablets and cameras. Separate from `list_drives`, because a phone can take
+/// seconds to answer.
+#[tauri::command]
+pub async fn list_phones() -> AppResult<Vec<DriveInfo>> {
+    blocking(|| Ok(crate::phone::list())).await
+}
+
 #[tauri::command]
 pub async fn list_scans(state: State<'_, AppState>) -> AppResult<Vec<ScanSummary>> {
     let db_path = state.db_path.clone();
@@ -270,6 +277,10 @@ pub async fn get_entry_details(state: State<'_, AppState>, entry_id: i64) -> App
 
 /// Re-read metadata for one path. Read-only; never follows the entry if it is a link.
 fn live_info(path: &Path, entry: &EntryDto) -> LiveInfo {
+    if crate::phone::is_phone_path(&path.to_string_lossy()) {
+        // Too slow to ask the phone on every click; removal checks it properly.
+        return LiveInfo { exists: true, size: None, allocated_size: None, modified_ms: entry.modified_ms, changed_since_scan: false };
+    }
     match std::fs::symlink_metadata(path) {
         Err(_) => LiveInfo { exists: false, size: None, allocated_size: None, modified_ms: None, changed_since_scan: true },
         Ok(md) => {

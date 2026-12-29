@@ -444,10 +444,34 @@ window.addEventListener("focus", () => void applyAccent());
 
 export async function refreshDrives() {
   try {
-    setState({ drives: await api.listDrives() });
+    const drives = await api.listDrives();
+    setState({ drives: [...drives, ...(state.drives ?? []).filter((d) => d.driveType === "phone")] });
   } catch (e) {
     notify("error", `Could not list drives. ${errorMessage(e)}`);
   }
+  void refreshPhones();
+}
+
+let phonesLoading = false;
+
+/** Phones can take seconds to answer, so they join the list when they do. */
+async function refreshPhones() {
+  // A phone answers one request at a time: leave it alone while it is being scanned.
+  if (phonesLoading || (state.runningRoot && isPhonePath(state.runningRoot))) return;
+  phonesLoading = true;
+  try {
+    const phones = await api.listPhones();
+    setState({ drives: [...(state.drives ?? []).filter((d) => d.driveType !== "phone"), ...phones] });
+  } catch {
+    // The drives are listed either way.
+  } finally {
+    phonesLoading = false;
+  }
+}
+
+/** Files on a phone have no path File Explorer or Windows programs can open (src-tauri/src/phone.rs). */
+export function isPhonePath(path: string) {
+  return /^phone:\\/i.test(path);
 }
 
 export async function refreshScans() {
@@ -825,6 +849,7 @@ export async function initApp() {
   await Promise.all([refreshDrives(), refreshScans()]);
   listenForExplorerScans();
   listenForUninstalls();
+  listen("devices-changed", () => void refreshDrives()).catch(() => undefined);
   api
     .takeLaunchScan()
     .then((path) => path && scanFromExplorer(path))
@@ -924,10 +949,10 @@ async function scanFinished(summary: ScanSummary) {
   }
 }
 
-/** Scan every available local fixed drive, one after another. */
+/** Scan every available local drive, USB drives included, one after another. */
 export async function scanAllDrives() {
   await refreshDrives();
-  const roots = (state.drives ?? []).filter((d) => d.available && d.driveType === "fixed").map((d) => d.root);
+  const roots = (state.drives ?? []).filter((d) => d.available && (d.driveType === "fixed" || d.driveType === "removable")).map((d) => d.root);
   if (roots.length === 0) {
     notify("info", "No local drives are available to scan.");
     return;

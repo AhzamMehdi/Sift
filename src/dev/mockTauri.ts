@@ -260,6 +260,18 @@ const handlers: Record<string, (a: any) => unknown> = {
     { root: "D:\\", letter: "D", label: "Games", filesystem: "NTFS", driveType: "fixed", totalBytes: 1024 * GB, freeBytes: 410 * GB, usedBytes: 614 * GB, available: true, error: null },
     { root: "E:\\", letter: "E", label: "USB", filesystem: "exFAT", driveType: "removable", totalBytes: 64 * GB, freeBytes: 51 * GB, usedBytes: 13 * GB, available: true, error: null },
   ],
+  list_phones: () => [
+    { root: "Phone:\\Pixel 8 #1a2b3c4d\\Internal shared storage", letter: "", label: "Pixel 8: Internal shared storage", filesystem: null, driveType: "phone", totalBytes: 128 * GB, freeBytes: 31 * GB, usedBytes: 97 * GB, available: true, error: null },
+    { root: "Phone:\\Galaxy A54 #5e6f7a8b", letter: "", label: "Galaxy A54", filesystem: null, driveType: "phone", totalBytes: null, freeBytes: null, usedBytes: null, available: false, error: "Unlock it and allow file transfer" },
+  ],
+  // Open the page with ?phone to see the Delete dialog as it is for a phone.
+  plan_removal: (a) => {
+    const items = a.entryIds.map((id: number) => {
+      const e = plain(id);
+      return { entryId: id, name: e.name, path: pathOf(id), kind: e.kind, size: e.size, keptBytes: 0, fileCount: Math.max(1, e.fileCount), safety: { level: "review", rule: "phone-files", reason: "Files on your phone. It has no Recycle Bin, so make sure you have a copy of anything you want to keep." }, verdict: "review", reason: null };
+    });
+    return { scanId: 1, items, bytes: items.reduce((s: number, i: { size: number }) => s + i.size, 0), permanentOnly: location.search.includes("phone") };
+  },
   list_scans: () => [scan],
   get_active_scan: () => null,
   get_tree: (a) => tree(a.entryId, a.depth ?? 2, a.topLimit ?? 250),

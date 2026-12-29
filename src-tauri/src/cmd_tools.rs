@@ -145,6 +145,9 @@ pub async fn verify_duplicates(
     let result = blocking(move || {
         let conn = db::open(&db_path)?;
         let (first, last) = tools::scan_range(&conn, scan_id)?;
+        if crate::phone::is_phone_path(&db::get_scan(&conn, scan_id)?.root_path) {
+            return Err(AppError::InvalidInput("Sift can't compare the contents of files on a phone. Copy them to this PC first.".into()));
+        }
         let mut resolver = PathResolver::new(&conn);
         let mut cands = Vec::new();
         for id in entry_ids {

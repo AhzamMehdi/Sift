@@ -34,6 +34,10 @@ pub fn normalize_root(input: &str) -> AppResult<PathBuf> {
     if trimmed.is_empty() {
         return Err(AppError::InvalidInput("No path was provided.".into()));
     }
+    if crate::phone::is_phone_path(trimmed) {
+        crate::phone::connect(trimmed, crate::phone::Access::Read, Arc::default())?;
+        return Ok(PathBuf::from(trimmed.trim_end_matches('\\')));
+    }
     let bytes = trimmed.as_bytes();
     let is_drive = |b: &[u8]| b[0].is_ascii_alphabetic() && b[1] == b':';
     let candidate = if (bytes.len() == 2 && is_drive(bytes)) || (bytes.len() == 3 && is_drive(bytes) && (bytes[2] == b'\\' || bytes[2] == b'/')) {

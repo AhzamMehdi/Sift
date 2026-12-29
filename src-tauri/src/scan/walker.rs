@@ -230,12 +230,18 @@ fn access_of(e: &std::io::Error) -> AccessStatus {
 /// Walk `root`, streaming records to `sink`. Blocks until the walk finishes or is cancelled.
 pub fn walk(root: PathBuf, ctx: Arc<WalkContext>, threads: usize, sink: SyncSender<WriteMsg>) -> Result<WalkOutcome, WalkError> {
     let root_display = root.to_string_lossy().into_owned();
-    let md = fs::metadata(&root).map_err(|e| WalkError::Root(root_display.clone(), e))?;
-    if !md.is_dir() {
-        return Err(WalkError::NotADirectory(root_display));
-    }
-
-    let (modified_ms, created_ms, attributes) = timestamps(&md);
+    let on_phone = crate::phone::is_phone_path(&root_display);
+    let (modified_ms, created_ms, attributes) = if on_phone {
+        (None, None, attr::DIRECTORY)
+    } else {
+        let md = fs::metadata(&root).map_err(|e| WalkError::Root(root_display.clone(), e))?;
+        if !md.is_dir() {
+            return Err(WalkError::NotADirectory(root_display));
+        }
+        timestamps(&md)
+    };
+    // A phone answers one request at a time.
+    let threads = if on_phone { 1 } else { threads };
     let root_id = ctx.next_id.fetch_add(1, Ordering::Relaxed);
     let root_node = DirNode::new(root_id, &root_display, None);
     sink.send(WriteMsg::Entries(vec![EntryRecord {
@@ -257,7 +263,8 @@ pub fn walk(root: PathBuf, ctx: Arc<WalkContext>, threads: usize, sink: SyncSend
     let queue = Arc::new(WorkQueue { state: Mutex::new(QueueState::default()), cv: Condvar::new() });
     queue.push(Job { node: root_node.clone(), path: root.clone(), depth: 0 });
 
-    let with_ids = listing::has_file_ids(&root);
+    let with_ids = !on_phone && listing::has_file_ids(&root);
+    let phone_root = on_phone.then(|| root_display.clone());
     let writer_gone = Arc::new(AtomicBool::new(false));
     let mut handles = Vec::with_capacity(threads);
     for i in 0..threads.max(1) {
@@ -265,9 +272,10 @@ pub fn walk(root: PathBuf, ctx: Arc<WalkContext>, threads: usize, sink: SyncSend
         let ctx = ctx.clone();
         let sink = sink.clone();
         let writer_gone = writer_gone.clone();
+        let phone_root = phone_root.clone();
         let handle = std::thread::Builder::new()
             .name(format!("sift-scan-{i}"))
-            .spawn(move || worker(queue, ctx, sink, writer_gone, with_ids))
+            .spawn(move || worker(queue, ctx, sink, writer_gone, with_ids, phone_root))
             .expect("failed to spawn scan worker thread");
         handles.push(handle);
     }
@@ -294,6 +302,10 @@ pub fn walk(root: PathBuf, ctx: Arc<WalkContext>, threads: usize, sink: SyncSend
         return Err(WalkError::WriterGone);
     }
     let cancelled = ctx.cancel.load(Ordering::Relaxed);
+    if on_phone && !cancelled {
+        // Unplugged or locked halfway, the rest would look empty: fail rather than save that.
+        crate::phone::check_connected(&root_display).map_err(|e| WalkError::Root(root_display, e))?;
+    }
     Ok(WalkOutcome { root: root_node, cancelled, dirs, files })
 }
 
@@ -310,9 +322,13 @@ fn worker(
     sink: SyncSender<WriteMsg>,
     writer_gone: Arc<AtomicBool>,
     with_ids: bool,
+    phone_root: Option<String>,
 ) -> Found {
     let mut found = Found::default();
-    let mut lister = Lister::new(with_ids);
+    let mut lister = match phone_root {
+        Some(root) => Lister::for_phone(&root, ctx.cancel.clone()),
+        None => Lister::new(with_ids),
+    };
     let mut batch: Vec<EntryRecord> = Vec::with_capacity(ctx.batch_size);
 
     let flush = |batch: &mut Vec<EntryRecord>| -> bool {

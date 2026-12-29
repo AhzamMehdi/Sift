@@ -94,6 +94,8 @@ pub struct RemovalPlan {
     pub items: Vec<PlannedItem>,
     /// Bytes in Ready and Review items.
     pub bytes: u64,
+    /// There is no Recycle Bin here (a phone).
+    pub permanent_only: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -146,6 +148,58 @@ pub struct LogEntry {
     pub mode: String,
     pub outcome: String,
     pub message: Option<String>,
+}
+
+/// What is at a path right now.
+pub enum Look {
+    Gone,
+    /// Can't be removed, or can't be checked; says why.
+    Blocked(String),
+    Found(Seen),
+}
+
+pub struct Seen {
+    pub is_link: bool,
+    pub is_dir: bool,
+    pub size: u64,
+    pub modified_ms: Option<i64>,
+}
+
+/// Where the items are: a disk, or a phone (`phone.rs`).
+pub trait Place {
+    fn look(&self, path: &Path) -> Look;
+    /// Walk a folder again, now.
+    fn walk(&self, path: &Path) -> Walk;
+    /// After a removal: it is certain that nothing is left at `path`.
+    fn gone(&self, path: &Path) -> bool;
+    fn has_recycle_bin(&self) -> bool;
+    /// File times come from this PC's clock, so they can be compared with the scan's.
+    fn uses_pc_clock(&self) -> bool;
+}
+
+/// Anything with a normal path, USB drives included.
+pub struct Disk;
+
+impl Place for Disk {
+    fn look(&self, path: &Path) -> Look {
+        match fs::symlink_metadata(path) {
+            Ok(md) => Look::Found(Seen { is_link: is_reparse(&md), is_dir: md.is_dir(), size: md.len(), modified_ms: timestamps(&md).0 }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Look::Gone,
+            Err(e) => Look::Blocked(format!("Can't be checked now: {e}")),
+        }
+    }
+    fn walk(&self, path: &Path) -> Walk {
+        walk(path)
+    }
+    fn gone(&self, path: &Path) -> bool {
+        fs::symlink_metadata(path).is_err()
+    }
+    fn has_recycle_bin(&self) -> bool {
+        true
+    }
+    fn uses_pc_clock(&self) -> bool {
+        true
+    }
 }
 
 /// Does the actual removal of one path. The app uses the Recycle Bin or `Permanent`.
@@ -251,12 +305,12 @@ struct Context {
 
 /// What a fresh read-only walk of a folder found.
 #[derive(Debug, Default)]
-pub(crate) struct Walk {
-    pub(crate) bytes: u64,
-    files: u64,
-    dirs: u64,
-    newest_ms: i64,
-    unreadable: bool,
+pub struct Walk {
+    pub bytes: u64,
+    pub files: u64,
+    pub dirs: u64,
+    pub newest_ms: i64,
+    pub unreadable: bool,
 }
 
 /// Walk a folder without following links, using the same directory-listing metadata the
@@ -307,8 +361,9 @@ fn is_reparse(md: &fs::Metadata) -> bool {
     }
 }
 
-/// The verdict for one entry. `deep` re-walks folders (done just before removal).
-fn judge(ctx: &Context, e: &EntryDto, path: &Path, safety: &Safety, deep: bool) -> (Verdict, Option<String>) {
+/// The verdict for one entry. With `deep`, folders are walked again (done just before
+/// removal); it holds the newest time their contents may have.
+fn judge(place: &dyn Place, e: &EntryDto, path: &Path, safety: &Safety, deep: Option<i64>) -> (Verdict, Option<String>) {
     let blocked = |why: &str| (Verdict::Blocked, Some(why.to_string()));
     if e.parent_id.is_none() {
         return blocked("This is the scanned folder itself. Remove items inside it instead.");
@@ -322,25 +377,24 @@ fn judge(ctx: &Context, e: &EntryDto, path: &Path, safety: &Safety, deep: bool) 
     if e.scan_state != ScanState::Scanned || e.access != AccessStatus::Ok {
         return blocked(UNREADABLE);
     }
-    let md = match fs::symlink_metadata(path) {
-        Ok(md) => md,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return (Verdict::Gone, None),
-        Err(err) => return blocked(&format!("Can't be checked now: {err}")),
+    let seen = match place.look(path) {
+        Look::Found(seen) => seen,
+        Look::Gone => return (Verdict::Gone, None),
+        Look::Blocked(why) => return blocked(&why),
     };
-    if is_reparse(&md) || md.is_dir() != (e.kind == EntryKind::Directory) {
+    if seen.is_link || seen.is_dir != (e.kind == EntryKind::Directory) {
         return blocked(CHANGED);
     }
     if e.kind == EntryKind::File {
-        let (modified, _, _) = timestamps(&md);
-        if md.len() != e.full_size() || modified != e.modified_ms {
+        if seen.size != e.full_size() || seen.modified_ms != e.modified_ms {
             return blocked(CHANGED);
         }
-    } else if deep {
-        let w = walk(path);
+    } else if let Some(newest_ms) = deep {
+        let w = place.walk(path);
         if w.unreadable {
             return blocked(UNREADABLE);
         }
-        if w.bytes != e.full_size() || w.files != e.file_count || w.dirs != e.dir_count || w.newest_ms > ctx.changed_after_ms {
+        if w.bytes != e.full_size() || w.files != e.file_count || w.dirs != e.dir_count || w.newest_ms > newest_ms {
             return blocked(CHANGED);
         }
     }
@@ -348,7 +402,28 @@ fn judge(ctx: &Context, e: &EntryDto, path: &Path, safety: &Safety, deep: bool) 
     (verdict, None)
 }
 
-fn candidates(conn: &Connection, entry_ids: &[i64], classify: &Classifier, deep: bool) -> AppResult<(Context, Vec<Candidate>)> {
+/// The latest modified time of any file the scan found in a folder.
+fn newest_file(conn: &Connection, id: i64) -> AppResult<i64> {
+    Ok(conn.query_row(
+        "WITH RECURSIVE sub(id) AS (
+             SELECT ?1 UNION ALL SELECT c.id FROM entries c JOIN sub ON c.parent_id = sub.id
+         )
+         SELECT COALESCE(MAX(e.modified_ms), 0) FROM sub JOIN entries e ON e.id = sub.id WHERE e.kind = ?2",
+        params![id, EntryKind::File.to_db()],
+        |r| r.get(0),
+    )?)
+}
+
+/// The root path of the scan these entries belong to.
+pub fn scan_root(conn: &Connection, entry_ids: &[i64]) -> AppResult<String> {
+    let id = entry_ids.first().ok_or_else(|| AppError::InvalidInput("Nothing to remove.".into()))?;
+    let root = conn
+        .query_row("SELECT s.root_path FROM entries e JOIN scans s ON s.id = e.scan_id WHERE e.id = ?1", params![id], |r| r.get(0))
+        .optional()?;
+    root.ok_or_else(|| AppError::NotFound(format!("entry {id}. Rescan, then try again")))
+}
+
+fn candidates(conn: &Connection, entry_ids: &[i64], classify: &Classifier, place: &dyn Place, deep: bool) -> AppResult<(Context, Vec<Candidate>)> {
     if entry_ids.is_empty() {
         return Err(AppError::InvalidInput("Nothing to remove.".into()));
     }
@@ -389,7 +464,12 @@ fn candidates(conn: &Connection, entry_ids: &[i64], classify: &Classifier, deep:
         }
         let path_str = path.to_string_lossy().into_owned();
         let safety = classify(&path_str, entry.kind, entry.attributes);
-        let (verdict, reason) = judge(&ctx, &entry, &path, &safety, deep);
+        let newest = match deep {
+            true if place.uses_pc_clock() || entry.kind != EntryKind::Directory => Some(ctx.changed_after_ms),
+            true => Some(newest_file(conn, entry.id)?),
+            false => None,
+        };
+        let (verdict, reason) = judge(place, &entry, &path, &safety, newest);
         let file_count = if entry.kind == EntryKind::File { 1 } else { entry.file_count };
         let item = PlannedItem {
             entry_id: entry.id,
@@ -409,8 +489,8 @@ fn candidates(conn: &Connection, entry_ids: &[i64], classify: &Classifier, deep:
 }
 
 /// What would happen to these entries. Quick: folders are only re-walked at removal time.
-pub fn plan(conn: &Connection, entry_ids: &[i64], classify: &Classifier) -> AppResult<RemovalPlan> {
-    let (ctx, cands) = candidates(conn, entry_ids, classify, false)?;
+pub fn plan(conn: &Connection, entry_ids: &[i64], classify: &Classifier, place: &dyn Place) -> AppResult<RemovalPlan> {
+    let (ctx, cands) = candidates(conn, entry_ids, classify, place, false)?;
     let mut items: Vec<PlannedItem> = cands.into_iter().map(|c| c.item).collect();
     // A hard-linked file is freed by the item that takes its last name.
     let mut names_left: HashMap<i64, i64> = HashMap::new();
@@ -430,7 +510,7 @@ pub fn plan(conn: &Connection, entry_ids: &[i64], classify: &Classifier) -> AppR
         }
     }
     let bytes = items.iter().filter(|i| matches!(i.verdict, Verdict::Ready | Verdict::Review)).map(|i| i.size).sum();
-    Ok(RemovalPlan { scan_id: ctx.scan_id, items, bytes })
+    Ok(RemovalPlan { scan_id: ctx.scan_id, items, bytes, permanent_only: !place.has_recycle_bin() })
 }
 
 /// Hard-linked files with names in this entry (itself or below): (group, names here, size).
@@ -456,9 +536,10 @@ pub fn execute(
     entry_ids: &[i64],
     acknowledge_review: bool,
     classify: &Classifier,
+    place: &dyn Place,
     remover: &dyn Remover,
 ) -> AppResult<RemovalReport> {
-    let (ctx, cands) = candidates(conn, entry_ids, classify, true)?;
+    let (ctx, cands) = candidates(conn, entry_ids, classify, place, true)?;
     let mode = remover.mode();
     let mut results = Vec::with_capacity(cands.len());
     for mut c in cands {
@@ -484,13 +565,13 @@ pub fn execute(
             Verdict::Ready | Verdict::Review => {
                 let is_dir = c.entry.kind == EntryKind::Directory;
                 let attempt = remover.remove(&c.path, is_dir);
-                if fs::symlink_metadata(&c.path).is_err() {
+                if place.gone(&c.path) {
                     let kept = forget(conn, &ctx, &c)?;
                     let note = (kept > 0).then(|| "Some of its space is still used: other hard links to the same files remain.".into());
                     result(Outcome::Removed, c.entry.size.saturating_sub(kept), note)
                 } else {
                     let error = attempt.err().unwrap_or_else(|| "It is still there.".into());
-                    let left = if is_dir { walk(&c.path).bytes } else { c.entry.full_size() };
+                    let left = if is_dir { left_in(place, &c) } else { c.entry.full_size() };
                     if left < c.entry.full_size() {
                         let msg = format!("Only partly removed ({error}). Rescan to update sizes.");
                         result(Outcome::Partial, (c.entry.full_size() - left).min(c.entry.size), Some(msg))
@@ -505,6 +586,12 @@ pub fn execute(
     }
     let bytes_freed = results.iter().map(|r| r.bytes_freed).sum();
     Ok(RemovalReport { mode, results, bytes_freed })
+}
+
+/// Bytes still in a folder that wasn't fully removed. If it can't be read, assume all of them.
+fn left_in(place: &dyn Place, c: &Candidate) -> u64 {
+    let w = place.walk(&c.path);
+    if w.unreadable && !place.uses_pc_clock() { c.entry.full_size() } else { w.bytes }
 }
 
 /// Drop a removed entry and everything under it from the scan, and shrink its ancestors.

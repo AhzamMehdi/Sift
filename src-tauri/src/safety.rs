@@ -127,6 +127,9 @@ const DOWNLOADS: Safety = Safety::new(Review, "downloads", "Your downloads. Ofte
 const PERSONAL: Safety = Safety::new(Review, "personal-files", "Your personal files. Sift never treats them as junk.");
 const APP_DATA: Safety = Safety::new(Review, "app-data", "App data: settings, caches and saved state. Some of it can be rebuilt, some cannot.");
 const SHARED_DATA: Safety = Safety::new(Review, "program-data", "App data shared by all users.");
+const PHONE_SYSTEM: Safety = Safety::new(Protected, "phone-system", "Folders Android and its apps rely on. Remove an app on the phone itself instead.");
+const PHONE_APP: Safety = Safety::new(Review, "phone-app-files", "Files an app on the phone keeps, such as its downloads or media from chats. Deleting them can't be undone.");
+const PHONE_FILES: Safety = Safety::new(Review, "phone-files", "Files on your phone. It has no Recycle Bin, so make sure you have a copy of anything you want to keep.");
 const UNKNOWN: Safety = Safety::new(Review, "not-classified", "Not classified. Check what it is before removing it.");
 
 const BROWSER_ROOTS: [&str; 4] = [r"google\chrome\user data", r"microsoft\edge\user data", r"bravesoftware\brave-browser\user data", r"vivaldi\user data"];
@@ -157,6 +160,15 @@ pub fn classify_with(k: &Known, path: &str, kind: EntryKind, attributes: u32) ->
 
     if parts.is_empty() {
         return DRIVE_ROOT;
+    }
+    if crate::phone::is_phone_path(&p) {
+        // parts: phone, storage, then the folders on it
+        return match parts.get(2..).unwrap_or_default() {
+            [] => DRIVE_ROOT,
+            ["android"] | ["android", "data" | "obb" | "media"] => PHONE_SYSTEM,
+            ["android", ..] => PHONE_APP,
+            _ => PHONE_FILES,
+        };
     }
     if parts.iter().any(|c| *c == "com.projectvorp.sift") {
         return SELF;
@@ -298,7 +310,8 @@ pub struct RuleInfo {
 pub fn rules() -> Vec<RuleInfo> {
     [
         MEMORY_FILES, BOOT, SECURITY, WINDOWS, WINDOWS_DATA, DRIVER, HIVE, DRIVE_ROOT, SELF, TEMP, THUMBS, BROWSER, SHADER, DUMPS,
-        DELIVERY, UPDATE_DL, WINDOWS_LOGS, RECYCLE, WINDOWS_OLD, PACKAGES, PROGRAMS, DOWNLOADS, PERSONAL, APP_DATA, SHARED_DATA, UNKNOWN,
+        DELIVERY, UPDATE_DL, WINDOWS_LOGS, RECYCLE, WINDOWS_OLD, PACKAGES, PROGRAMS, DOWNLOADS, PERSONAL, APP_DATA, SHARED_DATA, PHONE_SYSTEM,
+        PHONE_APP, PHONE_FILES, UNKNOWN,
     ]
     .into_iter()
     .map(|s| RuleInfo { rule: s.rule, level: s.level, reason: s.reason })

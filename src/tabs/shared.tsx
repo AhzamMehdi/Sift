@@ -7,7 +7,7 @@ import { api, errorMessage } from "../lib/api";
 import { CATEGORY_LABELS } from "../lib/categories";
 import { formatBytes, formatCount, formatDate, formatAgo } from "../lib/format";
 import { iconForEntry, useTypeName } from "../lib/icons";
-import { copyText, notify, openInAnalyzer, requestRemoval, setState, useApp } from "../lib/store";
+import { isPhonePath, copyText, notify, openInAnalyzer, requestRemoval, setState, useApp } from "../lib/store";
 import type { Entry, EntryDetails } from "../lib/types";
 import { G, Glyph, SafetyNote, ShellIcon } from "../win/Glyph";
 import { PropRow } from "../win/Controls";
@@ -58,7 +58,10 @@ export function useCurrentScan() {
   return scans.find((s) => s.id === scanId) ?? null;
 }
 
+const PHONE_NOTE = "Not available for files on a phone";
+
 export function reveal(path: string) {
+  if (isPhonePath(path)) return notify("info", "Files on a phone can't be shown from here. Open the phone under This PC in File Explorer.");
   api.revealPath(path).catch((e) => notify("error", errorMessage(e)));
 }
 
@@ -67,37 +70,41 @@ export function openFolder(path: string) {
 }
 
 export function properties(path: string) {
+  if (isPhonePath(path)) return notify("info", "Windows can't show properties for files on a phone from here.");
   api.properties(path).catch((e) => notify("error", errorMessage(e)));
 }
 
 /** The standard menu for a file or folder from a saved scan. */
 export function entryMenu(entry: Entry, path: string, opts: { scanId?: number | null; inAnalyzer?: boolean; onOpen?: () => void } = {}): MenuItem[] {
   const items: MenuItem[] = [];
+  const phone = isPhonePath(path);
   if (opts.onOpen && entry.kind === "directory") items.push({ label: "&Open", shortcut: "Enter", onClick: opts.onOpen });
   if (!opts.inAnalyzer && opts.scanId != null) {
     items.push({ label: "Show in Disk &Analyzer", onClick: () => openInAnalyzer(opts.scanId!, entry.id) });
   }
   items.push(
-    { label: "Show in File &Explorer", onClick: () => reveal(path) },
+    { label: "Show in File &Explorer", disabled: phone, title: phone ? PHONE_NOTE : undefined, onClick: () => reveal(path) },
     { separator: true },
     { label: "Copy &path", shortcut: "Ctrl+Shift+C", onClick: () => void copyText(path) },
     { label: "Copy &name", onClick: () => void copyText(entry.name) },
     { separator: true },
-    ...deleteItems(entry),
+    ...deleteItems(entry, phone),
     { separator: true },
-    { label: "P&roperties", shortcut: "Alt+Enter", onClick: () => properties(path) },
+    { label: "P&roperties", shortcut: "Alt+Enter", disabled: phone, title: phone ? PHONE_NOTE : undefined, onClick: () => properties(path) },
   );
   return items;
 }
 
 /** Delete and Delete permanently for a scan entry; both open the Delete dialog to confirm. */
-export function deleteItems(entry: Entry): MenuItem[] {
+export function deleteItems(entry: Entry, phone = false): MenuItem[] {
   const why =
     entry.parentId == null
       ? "This is the scanned folder itself. Remove items inside it instead."
       : entry.kind === "link"
         ? "Links and junctions take no space, so Sift does not remove them."
         : undefined;
+  // No Recycle Bin there, so there is only one way to delete.
+  if (phone) return [{ label: "Delete permanen&tly…", shortcut: "Del", disabled: !!why, title: why, onClick: () => requestRemoval([entry.id], "permanent") }];
   return [
     { label: "&Delete…", shortcut: "Del", disabled: !!why, title: why, onClick: () => requestRemoval([entry.id], "recycle") },
     { label: "Delete permanen&tly…", shortcut: "Shift+Del", disabled: !!why, title: why, onClick: () => requestRemoval([entry.id], "permanent") },
@@ -164,10 +171,10 @@ export function EntryDetailsPane({ entryId, scanId, inAnalyzer = false }: { entr
       )}
 
       <div className="mt-3 flex flex-wrap gap-[7px]">
-        <button type="button" className="btn small" onClick={() => reveal(d.path)} disabled={!d.live.exists}>
+        <button type="button" className="btn small" onClick={() => reveal(d.path)} disabled={!d.live.exists || isPhonePath(d.path)}>
           <Glyph g={G.reveal} size={12} /> Show in Explorer
         </button>
-        <button type="button" className="btn small" onClick={() => properties(d.path)} disabled={!d.live.exists}>
+        <button type="button" className="btn small" onClick={() => properties(d.path)} disabled={!d.live.exists || isPhonePath(d.path)}>
           Properties
         </button>
         <button type="button" className="btn small" onClick={() => void copyText(d.path)}>

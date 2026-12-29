@@ -38,6 +38,7 @@ export const G = {
   services: "\uE912",
   tweaks: "\uE9E9",
   history: "\uE81C",
+  phone: "\uE8EA",
   wifi: "\uE701",
   ethernet: "\uE839",
   network: "\uE968",

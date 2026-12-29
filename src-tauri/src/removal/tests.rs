@@ -108,7 +108,7 @@ fn removing_a_file_shrinks_every_ancestor() {
     let sub = child(&conn, root, "sub").unwrap();
     let mp4 = child(&conn, sub.id, "b.mp4").unwrap();
 
-    let report = execute(&mut conn, &[mp4.id], false, &rated(SafetyLevel::Safe), &Permanent).unwrap();
+    let report = execute(&mut conn, &[mp4.id], false, &rated(SafetyLevel::Safe), &Disk, &Permanent).unwrap();
     assert_eq!(report.results.len(), 1);
     assert_eq!(report.results[0].outcome, Outcome::Removed, "{:?}", report.results[0].message);
     assert_eq!(report.bytes_freed, 1_000);
@@ -134,7 +134,7 @@ fn removing_a_folder_drops_its_whole_subtree() {
     let sub = child(&conn, root, "sub").unwrap();
     let deep = child(&conn, sub.id, "deep").unwrap();
 
-    let report = execute(&mut conn, &[sub.id], false, &rated(SafetyLevel::Safe), &Permanent).unwrap();
+    let report = execute(&mut conn, &[sub.id], false, &rated(SafetyLevel::Safe), &Disk, &Permanent).unwrap();
     assert_eq!(report.results[0].outcome, Outcome::Removed, "{:?}", report.results[0].message);
     assert_eq!(report.bytes_freed, 6_000);
     assert!(!env.root.join("sub").exists());
@@ -155,11 +155,11 @@ fn a_file_changed_since_the_scan_is_left_alone() {
     let a = child(&conn, scan.root_entry_id.unwrap(), "a.txt").unwrap();
     write(&env.root.join("a.txt"), 150);
 
-    let plan = plan(&conn, &[a.id], &rated(SafetyLevel::Safe)).unwrap();
+    let plan = plan(&conn, &[a.id], &rated(SafetyLevel::Safe), &Disk).unwrap();
     assert_eq!(plan.items[0].verdict, Verdict::Blocked);
     assert_eq!(plan.items[0].reason.as_deref(), Some(CHANGED));
 
-    let report = execute(&mut conn, &[a.id], false, &rated(SafetyLevel::Safe), &Permanent).unwrap();
+    let report = execute(&mut conn, &[a.id], false, &rated(SafetyLevel::Safe), &Disk, &Permanent).unwrap();
     assert_eq!(report.results[0].outcome, Outcome::Skipped);
     assert_eq!(fs::metadata(env.root.join("a.txt")).unwrap().len(), 150);
     assert_consistent(&conn, &scan);
@@ -173,8 +173,8 @@ fn a_folder_with_new_contents_is_left_alone() {
     write(&env.root.join("sub").join("deep").join("new.txt"), 10);
 
     // The quick plan cannot see inside; the walk just before removal does.
-    assert_eq!(plan(&conn, &[sub.id], &rated(SafetyLevel::Safe)).unwrap().items[0].verdict, Verdict::Ready);
-    let report = execute(&mut conn, &[sub.id], false, &rated(SafetyLevel::Safe), &Permanent).unwrap();
+    assert_eq!(plan(&conn, &[sub.id], &rated(SafetyLevel::Safe), &Disk).unwrap().items[0].verdict, Verdict::Ready);
+    let report = execute(&mut conn, &[sub.id], false, &rated(SafetyLevel::Safe), &Disk, &Permanent).unwrap();
     assert_eq!(report.results[0].outcome, Outcome::Skipped);
     assert_eq!(report.results[0].message.as_deref(), Some(CHANGED));
     assert!(env.root.join("sub").join("b.mp4").exists());
@@ -187,10 +187,10 @@ fn protected_items_are_never_removed() {
     let mut conn = db::open(&env.db).unwrap();
     let a = child(&conn, scan.root_entry_id.unwrap(), "a.txt").unwrap();
 
-    let plan = plan(&conn, &[a.id], &rated(SafetyLevel::Protected)).unwrap();
+    let plan = plan(&conn, &[a.id], &rated(SafetyLevel::Protected), &Disk).unwrap();
     assert_eq!(plan.items[0].verdict, Verdict::Blocked);
     assert_eq!(plan.bytes, 0);
-    let report = execute(&mut conn, &[a.id], true, &rated(SafetyLevel::Protected), &Permanent).unwrap();
+    let report = execute(&mut conn, &[a.id], true, &rated(SafetyLevel::Protected), &Disk, &Permanent).unwrap();
     assert_eq!(report.results[0].outcome, Outcome::Skipped);
     assert!(env.root.join("a.txt").exists());
 }
@@ -201,12 +201,12 @@ fn review_items_need_confirmation() {
     let mut conn = db::open(&env.db).unwrap();
     let a = child(&conn, scan.root_entry_id.unwrap(), "a.txt").unwrap();
 
-    assert_eq!(plan(&conn, &[a.id], &rated(SafetyLevel::Review)).unwrap().items[0].verdict, Verdict::Review);
-    let report = execute(&mut conn, &[a.id], false, &rated(SafetyLevel::Review), &Permanent).unwrap();
+    assert_eq!(plan(&conn, &[a.id], &rated(SafetyLevel::Review), &Disk).unwrap().items[0].verdict, Verdict::Review);
+    let report = execute(&mut conn, &[a.id], false, &rated(SafetyLevel::Review), &Disk, &Permanent).unwrap();
     assert_eq!(report.results[0].outcome, Outcome::Skipped);
     assert!(env.root.join("a.txt").exists());
 
-    let report = execute(&mut conn, &[a.id], true, &rated(SafetyLevel::Review), &Permanent).unwrap();
+    let report = execute(&mut conn, &[a.id], true, &rated(SafetyLevel::Review), &Disk, &Permanent).unwrap();
     assert_eq!(report.results[0].outcome, Outcome::Removed);
     assert!(!env.root.join("a.txt").exists());
     assert_consistent(&conn, &scan);
@@ -217,8 +217,8 @@ fn the_scanned_folder_itself_is_blocked() {
     let (env, scan) = scanned();
     let mut conn = db::open(&env.db).unwrap();
     let root = scan.root_entry_id.unwrap();
-    assert_eq!(plan(&conn, &[root], &rated(SafetyLevel::Safe)).unwrap().items[0].verdict, Verdict::Blocked);
-    let report = execute(&mut conn, &[root], true, &rated(SafetyLevel::Safe), &Permanent).unwrap();
+    assert_eq!(plan(&conn, &[root], &rated(SafetyLevel::Safe), &Disk).unwrap().items[0].verdict, Verdict::Blocked);
+    let report = execute(&mut conn, &[root], true, &rated(SafetyLevel::Safe), &Disk, &Permanent).unwrap();
     assert_eq!(report.results[0].outcome, Outcome::Skipped);
     assert!(env.root.join("a.txt").exists());
 }
@@ -229,7 +229,7 @@ fn items_inside_a_selected_folder_go_with_it() {
     let conn = db::open(&env.db).unwrap();
     let sub = child(&conn, scan.root_entry_id.unwrap(), "sub").unwrap();
     let deep = child(&conn, sub.id, "deep").unwrap();
-    let plan = plan(&conn, &[deep.id, sub.id, sub.id], &rated(SafetyLevel::Safe)).unwrap();
+    let plan = plan(&conn, &[deep.id, sub.id, sub.id], &rated(SafetyLevel::Safe), &Disk).unwrap();
     assert_eq!(plan.items.len(), 1);
     assert_eq!(plan.items[0].entry_id, sub.id);
     assert_eq!(plan.bytes, 6_000);
@@ -242,8 +242,8 @@ fn something_already_gone_is_cleared_from_the_scan() {
     let a = child(&conn, scan.root_entry_id.unwrap(), "a.txt").unwrap();
     fs::remove_file(env.root.join("a.txt")).unwrap();
 
-    assert_eq!(plan(&conn, &[a.id], &rated(SafetyLevel::Safe)).unwrap().items[0].verdict, Verdict::Gone);
-    let report = execute(&mut conn, &[a.id], false, &rated(SafetyLevel::Safe), &Permanent).unwrap();
+    assert_eq!(plan(&conn, &[a.id], &rated(SafetyLevel::Safe), &Disk).unwrap().items[0].verdict, Verdict::Gone);
+    let report = execute(&mut conn, &[a.id], false, &rated(SafetyLevel::Safe), &Disk, &Permanent).unwrap();
     assert_eq!(report.results[0].outcome, Outcome::Removed);
     assert_eq!(report.bytes_freed, 0, "nothing was freed by Sift");
     assert!(db::get_entry(&conn, a.id).is_err());
@@ -264,7 +264,7 @@ fn a_remover_that_fails_leaves_the_scan_untouched() {
     let (env, scan) = scanned();
     let mut conn = db::open(&env.db).unwrap();
     let sub = child(&conn, scan.root_entry_id.unwrap(), "sub").unwrap();
-    let report = execute(&mut conn, &[sub.id], false, &rated(SafetyLevel::Safe), &Refuses).unwrap();
+    let report = execute(&mut conn, &[sub.id], false, &rated(SafetyLevel::Safe), &Disk, &Refuses).unwrap();
     assert_eq!(report.results[0].outcome, Outcome::Failed);
     assert_eq!(report.results[0].message.as_deref(), Some("Access is denied."));
     assert_eq!(db::get_entry(&conn, sub.id).unwrap().size, 6_000);
@@ -328,8 +328,8 @@ fn a_hard_linked_file_is_freed_with_its_last_name() {
             let safe = rated(SafetyLevel::Safe);
             let mut freed = Vec::new();
             for step in if together { vec![ids.clone()] } else { ids.iter().map(|i| vec![*i]).collect() } {
-                let plan = plan(&conn, &step, &safe).unwrap();
-                let report = execute(&mut conn, &step, false, &safe, &Permanent).unwrap();
+                let plan = plan(&conn, &step, &safe, &Disk).unwrap();
+                let report = execute(&mut conn, &step, false, &safe, &Disk, &Permanent).unwrap();
                 assert!(report.results.iter().all(|r| r.outcome == Outcome::Removed), "{:?}", report.results);
                 let got: Vec<u64> = report.results.iter().map(|r| r.bytes_freed).collect();
                 assert_eq!(plan.items.iter().map(|i| i.size).collect::<Vec<_>>(), got, "plan and result");
@@ -354,9 +354,9 @@ fn removing_the_counted_name_moves_the_size_to_another() {
     assert_eq!(counted.size, 1_000);
     let safe = rated(SafetyLevel::Safe);
 
-    let p = plan(&conn, &[counted.id], &safe).unwrap();
+    let p = plan(&conn, &[counted.id], &safe, &Disk).unwrap();
     assert_eq!((p.bytes, p.items[0].size, p.items[0].kept_bytes), (0, 0, 1_000));
-    let r = execute(&mut conn, &[counted.id], false, &safe, &Permanent).unwrap();
+    let r = execute(&mut conn, &[counted.id], false, &safe, &Disk, &Permanent).unwrap();
     assert_eq!((r.results[0].outcome, r.bytes_freed), (Outcome::Removed, 0));
     assert!(r.results[0].message.is_some());
     assert_consistent(&conn, &scan);
@@ -364,7 +364,7 @@ fn removing_the_counted_name_moves_the_size_to_another() {
 
     // The name that took over can be removed too: it isn't mistaken for a changed file.
     let heir: i64 = conn.query_row("SELECT id FROM entries WHERE link_group IS NOT NULL AND linked_bytes = 0", [], |r| r.get(0)).unwrap();
-    let r = execute(&mut conn, &[heir], false, &safe, &Permanent).unwrap();
+    let r = execute(&mut conn, &[heir], false, &safe, &Disk, &Permanent).unwrap();
     assert_eq!((r.results[0].outcome, r.bytes_freed), (Outcome::Removed, 0));
     assert_consistent(&conn, &scan);
 }

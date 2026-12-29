@@ -37,6 +37,7 @@ use crate::leftovers::tracking::{self, RecordedInstall, TrackResult};
 use crate::leftovers::{self, LeftoverRemoval, LeftoverScan, UninstalledApp};
 use crate::power::{self, PowerPlan};
 use crate::removal::{self, LogEntry, RemovalMode, RemovalPlan, RemovalReport};
+use crate::phone;
 use crate::repair::{self, RepairItem, RepairReport};
 use crate::restore::{self, RestorePoint};
 use crate::safety;
@@ -63,7 +64,16 @@ fn ensure_idle(state: &AppState) -> AppResult<()> {
 pub async fn plan_removal(state: State<'_, AppState>, entry_ids: Vec<i64>) -> AppResult<RemovalPlan> {
     ensure_idle(&state)?;
     let db_path = state.db_path.clone();
-    blocking(move || removal::plan(&db::open(&db_path)?, &entry_ids, &safety::classify)).await
+    blocking(move || {
+        let conn = db::open(&db_path)?;
+        let root = removal::scan_root(&conn, &entry_ids)?;
+        if phone::is_phone_path(&root) {
+            let phone = phone::connect(&root, phone::Access::Read, Arc::default())?;
+            return removal::plan(&conn, &entry_ids, &safety::classify, &phone);
+        }
+        removal::plan(&conn, &entry_ids, &safety::classify, &removal::Disk)
+    })
+    .await
 }
 
 /// Check the entries again and remove those that pass: to the Recycle Bin, or permanently.
@@ -92,6 +102,14 @@ pub async fn remove_entries(
     blocking(move || {
         let run = move || -> AppResult<RemovalReport> {
             let mut conn = db::open(&db_path)?;
+            let root = removal::scan_root(&conn, &entry_ids)?;
+            if phone::is_phone_path(&root) {
+                if mode != RemovalMode::Permanent {
+                    return Err(AppError::InvalidInput("A phone has no Recycle Bin. Items on it can only be deleted permanently.".into()));
+                }
+                let phone = phone::connect(&root, phone::Access::Delete, Arc::default())?;
+                return removal::execute(&mut conn, &entry_ids, acknowledge_review, &safety::classify, &phone, &phone);
+            }
             #[cfg(windows)]
             let recycle = removal::RecycleBin { owner };
             let remover: &dyn removal::Remover = match mode {
@@ -101,7 +119,7 @@ pub async fn remove_entries(
                 #[cfg(not(windows))]
                 RemovalMode::Recycle => return Err(AppError::InvalidInput("The Recycle Bin is only available on Windows.".into())),
             };
-            let report = removal::execute(&mut conn, &entry_ids, acknowledge_review, &safety::classify, remover)?;
+            let report = removal::execute(&mut conn, &entry_ids, acknowledge_review, &safety::classify, &removal::Disk, remover)?;
             tracing::info!(
                 mode = ?report.mode,
                 items = report.results.len(),
