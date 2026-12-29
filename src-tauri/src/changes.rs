@@ -13,6 +13,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
+use crate::power::PlanRef;
 use crate::services::{ServiceSnapshot, StartType};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,6 +105,12 @@ pub enum Change {
     Task { id: String, before: Option<String>, after: Option<String> },
     /// A whole service: its settings and registry key.
     Service { id: String, before: Option<Box<ServiceSnapshot>>, after: Option<Box<ServiceSnapshot>> },
+    /// The power plan in use.
+    PowerPlan { before: PlanRef, after: PlanRef },
+    /// A power plan copied from one Windows ships (`template`, its id).
+    PowerPlanAdded { plan: PlanRef, template: String },
+    /// A network adapter's own DNS servers for IPv4 or IPv6, as stored; "" means the network's.
+    Dns { adapter: String, name: String, v6: bool, before: String, after: String },
 }
 
 /// Which part of Sift made a change, so the UI can refresh it after an undo.
@@ -117,6 +124,8 @@ pub enum Area {
     Uninstall,
     /// Tweaks turned on or off (`tweaks.rs`).
     Tweaks,
+    /// Power plans and DNS servers (`power.rs`, `dns.rs`).
+    System,
 }
 
 impl Area {
@@ -127,6 +136,7 @@ impl Area {
             Area::Services => "services",
             Area::Uninstall => "uninstall",
             Area::Tweaks => "tweaks",
+            Area::System => "system",
         }
     }
 
@@ -137,6 +147,7 @@ impl Area {
             "services" => Some(Area::Services),
             "uninstall" => Some(Area::Uninstall),
             "tweaks" => Some(Area::Tweaks),
+            "system" => Some(Area::System),
             _ => None,
         }
     }
@@ -290,6 +301,12 @@ pub fn describe(change: &Change) -> String {
                 _ => format!("Changed service {name}"),
             }
         }
+        Change::PowerPlan { before, after } => format!("Power plan: {} → {}", before.name, after.name),
+        Change::PowerPlanAdded { plan, .. } => format!("Added power plan {}", plan.name),
+        Change::Dns { name, v6, before, after, .. } => {
+            let show = |s: &str| if s.is_empty() { "from the network".to_string() } else { s.replace(',', ", ") };
+            format!("{name}, {} DNS servers: {} → {}", if *v6 { "IPv6" } else { "IPv4" }, show(before), show(after))
+        }
     }
 }
 
@@ -362,6 +379,9 @@ mod platform {
             // Whole tasks and services: only whether they exist is compared.
             Change::Task { id, after, .. } => crate::tasks::xml(id)?.is_some() == after.is_some(),
             Change::Service { id, after, .. } => crate::services::exists(id)? == after.is_some(),
+            Change::PowerPlan { after, .. } => crate::power::active_id()? == after.id,
+            Change::PowerPlanAdded { plan, .. } => crate::power::exists(&plan.id)?,
+            Change::Dns { adapter, v6, after, .. } => crate::dns::same(&crate::dns::own_servers(adapter, *v6), after),
         })
     }
 
@@ -395,6 +415,9 @@ mod platform {
                 Some(s) => crate::services::recreate(id, s),
                 None => crate::services::remove(id).map(|_| ()),
             },
+            Change::PowerPlan { before, .. } => crate::power::activate(&before.id).map(|_| ()),
+            Change::PowerPlanAdded { plan, .. } => crate::power::remove_added(&plan.id),
+            Change::Dns { adapter, v6, before, .. } => crate::dns::write(adapter, *v6, before),
         }
     }
 }
@@ -486,6 +509,26 @@ mod tests {
                 r"Scheduled task \Updater: Enabled → Disabled".to_string(),
                 "Service Svc: Automatic (delayed) → Manual".to_string(),
             ]
+        );
+    }
+
+    #[test]
+    fn system_changes_survive_the_database() {
+        let plan = |id: &str, name: &str| PlanRef { id: id.into(), name: name.into() };
+        let changes = vec![
+            Change::PowerPlan { before: plan("a", "Balanced"), after: plan("b", "High performance") },
+            Change::PowerPlanAdded { plan: plan("b", "High performance"), template: "c".into() },
+            Change::Dns { adapter: "{x}".into(), name: "Wi-Fi".into(), v6: false, before: String::new(), after: "1.1.1.1,1.0.0.1".into() },
+        ];
+        let (path, conn) = temp_db();
+        let id = record(&conn, Area::System, "Test", None, &changes).unwrap();
+        let (loaded, listed) = (load(&conn, id).unwrap(), list(&conn, 1).unwrap());
+        cleanup(path, conn);
+        assert_eq!(loaded, changes);
+        assert_eq!(listed[0].area, Some(Area::System));
+        assert_eq!(
+            listed[0].lines,
+            ["Power plan: Balanced → High performance", "Added power plan High performance", "Wi-Fi, IPv4 DNS servers: from the network → 1.1.1.1, 1.0.0.1"]
         );
     }
 

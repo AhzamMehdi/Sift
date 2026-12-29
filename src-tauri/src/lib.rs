@@ -7,6 +7,7 @@ mod cmd_system;
 mod cmd_tools;
 mod commands;
 mod db;
+mod dns;
 mod dupes;
 mod error;
 mod junk;
@@ -14,7 +15,9 @@ mod launch;
 mod leftovers;
 mod model;
 mod packages;
+mod panels;
 mod platform;
+mod power;
 mod removal;
 mod restore;
 mod safety;
@@ -166,6 +169,13 @@ pub fn run() {
             cmd_removal::set_service_automatic,
             cmd_removal::list_tweaks,
             cmd_removal::apply_tweaks,
+            cmd_removal::list_power_plans,
+            cmd_removal::set_power_plan,
+            cmd_removal::add_power_plan,
+            cmd_removal::list_dns,
+            cmd_removal::set_dns,
+            cmd_system::list_panels,
+            cmd_system::open_panel,
             cmd_removal::list_changes,
             cmd_removal::undo_change,
             cmd_removal::create_restore_point,

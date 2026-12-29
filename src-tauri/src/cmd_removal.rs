@@ -7,12 +7,13 @@
 //! - turning a scheduled task on or off (`tasks::set_enabled`, the task's Enabled flag);
 //! - making a service start automatically or manually (`services::set_automatic`);
 //! - turning tweaks on or off (`tweaks::apply`, registry values from its catalog);
+//! - switching or adding a power plan (`power`) and setting an adapter's DNS servers (`dns`);
 //! - starting an app's own uninstaller (`uninstall`, from an app id);
 //! - undoing a recorded change (`changes::undo`) and making a restore point (`restore`);
 //! - removing what an uninstalled app left behind (`leftovers`, from item ids of the last
 //!   search, which the app keeps).
 //!
-//! Startup, task, service and tweak changes are recorded in the change history
+//! Startup, task, service, tweak, power plan and DNS changes are recorded in the change history
 //! (`changes.rs`) with what they replaced, so each can be undone.
 
 use std::sync::Arc;
@@ -25,9 +26,11 @@ use crate::changes::{self, Area, Change, ChangeSetInfo, UndoOutcome};
 use crate::clean::{self, CleanProgress, CleanReport};
 use crate::commands::{AppState, blocking};
 use crate::db;
+use crate::dns::{self, Adapter, DnsChoice, PresetInfo};
 use crate::error::{AppError, AppResult};
 use crate::leftovers::tracking::{self, RecordedInstall, TrackResult};
 use crate::leftovers::{self, LeftoverRemoval, LeftoverScan, UninstalledApp};
+use crate::power::{self, PowerPlan};
 use crate::removal::{self, LogEntry, RemovalMode, RemovalPlan, RemovalReport};
 use crate::restore::{self, RestorePoint};
 use crate::safety;
@@ -257,6 +260,87 @@ pub async fn apply_tweaks(state: State<'_, AppState>, choices: Vec<Choice>, ackn
     blocking(move || {
         let conn = db::open(&db_path)?;
         tweaks::apply(&conn, &choices, acknowledge_review, restore_point)
+    })
+    .await
+}
+
+/// Record changes made on the System tab. They are already made, so a failure to record them
+/// is logged rather than reported as a failed change.
+fn record_system(db_path: &std::path::Path, title: &str, changes: &[Change]) -> Option<i64> {
+    if changes.is_empty() {
+        return None;
+    }
+    db::open(db_path)
+        .and_then(|conn| changes::record(&conn, Area::System, title, None, changes))
+        .inspect_err(|e| tracing::warn!(error = %e, "could not record the change"))
+        .ok()
+}
+
+fn busy_guard(state: &AppState) -> AppResult<BusyGuard> {
+    let busy = state.removal_busy.clone();
+    if busy.swap(true, Ordering::SeqCst) {
+        return Err(AppError::InvalidInput("Sift is already changing something. Wait for it to finish.".into()));
+    }
+    Ok(BusyGuard(busy))
+}
+
+#[tauri::command]
+pub async fn list_power_plans() -> AppResult<Vec<PowerPlan>> {
+    blocking(power::list).await
+}
+
+/// Switch to a power plan. Returns the change history entry (None if it was in use already).
+#[tauri::command]
+pub async fn set_power_plan(state: State<'_, AppState>, id: String) -> AppResult<Option<i64>> {
+    let db_path = state.db_path.clone();
+    let _guard = busy_guard(&state)?;
+    blocking(move || {
+        let change = power::activate(&id)?;
+        let title = match &change {
+            Some(Change::PowerPlan { after, .. }) => format!("Power plan: {}", after.name),
+            _ => String::new(),
+        };
+        Ok(record_system(&db_path, &title, change.as_slice()))
+    })
+    .await
+}
+
+/// Add a plan Windows ships that this PC doesn't list.
+#[tauri::command]
+pub async fn add_power_plan(state: State<'_, AppState>, id: String) -> AppResult<Option<i64>> {
+    let db_path = state.db_path.clone();
+    let _guard = busy_guard(&state)?;
+    blocking(move || {
+        let change = power::add(&id)?;
+        let title = match &change {
+            Change::PowerPlanAdded { plan, .. } => format!("Added power plan {}", plan.name),
+            _ => String::new(),
+        };
+        Ok(record_system(&db_path, &title, &[change]))
+    })
+    .await
+}
+
+#[derive(serde::Serialize)]
+pub struct DnsInfo {
+    adapters: Vec<Adapter>,
+    presets: Vec<PresetInfo>,
+}
+
+#[tauri::command]
+pub async fn list_dns() -> AppResult<DnsInfo> {
+    blocking(|| Ok(DnsInfo { adapters: dns::list()?, presets: dns::presets() })).await
+}
+
+/// Set a network adapter's DNS servers, or go back to the network's. Returns the change
+/// history entry (None if they were like that already).
+#[tauri::command]
+pub async fn set_dns(state: State<'_, AppState>, id: String, choice: DnsChoice) -> AppResult<Option<i64>> {
+    let db_path = state.db_path.clone();
+    let _guard = busy_guard(&state)?;
+    blocking(move || {
+        let (name, changes) = dns::set(&id, &choice)?;
+        Ok(record_system(&db_path, &format!("DNS servers for {name}"), &changes))
     })
     .await
 }

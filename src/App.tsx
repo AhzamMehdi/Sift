@@ -34,6 +34,7 @@ import { JunkTab } from "./tabs/JunkTab";
 import { DuplicatesTab, EmptyFoldersTab, InsightsTab, LargeFilesTab } from "./tabs/ScanTools";
 import { SlotContext, properties, reveal } from "./tabs/shared";
 import { StartupTab } from "./tabs/StartupTab";
+import { SystemTab } from "./tabs/SystemTab";
 import { TweaksTab } from "./tabs/TweaksTab";
 import { pickFolderAndScan, scanTargets } from "./tabs/scanMenu";
 import { listenToTray } from "./tray/bridge";
@@ -49,6 +50,7 @@ const PAGES: Record<TabId, ComponentType> = {
   apps: AppsTab,
   startup: StartupTab,
   tweaks: TweaksTab,
+  system: SystemTab,
   large: LargeFilesTab,
   duplicates: DuplicatesTab,
   empty: EmptyFoldersTab,

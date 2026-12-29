@@ -40,6 +40,7 @@ const AREA: Record<ChangeArea, { label: string; g: string }> = {
   services: { label: "Services", g: G.services },
   uninstall: { label: "Leftovers", g: G.broom },
   tweaks: { label: "Tweaks", g: G.tweaks },
+  system: { label: "System", g: G.settings },
 };
 
 /** File > Change history: changes Sift made to Windows settings, each with Undo. */

@@ -63,6 +63,17 @@ pub async fn show_entry_properties(state: State<'_, AppState>, entry_id: i64) ->
     blocking(move || shell::properties(&path)).await
 }
 
+/// Windows' own settings windows and tools that this PC has.
+#[tauri::command]
+pub async fn list_panels() -> AppResult<Vec<crate::panels::PanelItem>> {
+    blocking(|| Ok(crate::panels::list())).await
+}
+
+#[tauri::command]
+pub async fn open_panel(id: String) -> AppResult<()> {
+    blocking(move || crate::panels::open(&id)).await
+}
+
 /// Follow the system theme ("system") or force "light" / "dark" for the title bar and page.
 #[tauri::command]
 pub fn set_window_theme(window: WebviewWindow, theme: String) -> AppResult<()> {

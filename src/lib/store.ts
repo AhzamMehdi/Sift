@@ -20,6 +20,11 @@ import type {
   TweakApplies,
   TweakChoice,
   TweakItem,
+  DnsAdapter,
+  DnsChoice,
+  DnsInfo,
+  PanelItem,
+  PowerPlan,
   StartupItem,
   SystemInfo,
   UninstallEvent,
@@ -28,7 +33,7 @@ import type {
 } from "./types";
 import type { MenuItem } from "../win/Menu";
 
-export type TabId = "drives" | "analyzer" | "junk" | "apps" | "startup" | "tweaks" | "large" | "duplicates" | "empty" | "insights";
+export type TabId = "drives" | "analyzer" | "junk" | "apps" | "startup" | "tweaks" | "system" | "large" | "duplicates" | "empty" | "insights";
 
 export const TABS: { id: TabId; label: string }[] = [
   { id: "drives", label: "Drives" },
@@ -37,6 +42,7 @@ export const TABS: { id: TabId; label: string }[] = [
   { id: "apps", label: "Installed Apps" },
   { id: "startup", label: "Startup" },
   { id: "tweaks", label: "Tweaks" },
+  { id: "system", label: "System" },
   { id: "large", label: "Large Files" },
   { id: "duplicates", label: "Duplicates" },
   { id: "empty", label: "Empty Folders" },
@@ -63,11 +69,14 @@ export interface Settings {
   columns: Record<string, number[]>;
   /** What the Startup tab shows. */
   startupView: StartupView;
+  /** What the System tab shows. */
+  systemView: SystemView;
   /** What the window's close button does. */
   closeAction: CloseAction;
 }
 
 export type StartupView = "apps" | "tasks" | "services";
+export type SystemView = "power" | "dns" | "tools";
 
 const DEFAULTS: Settings = {
   theme: "dark",
@@ -85,6 +94,7 @@ const DEFAULTS: Settings = {
   detailsWidth: 300,
   columns: {},
   startupView: "apps",
+  systemView: "power",
   closeAction: "ask",
 };
 
@@ -159,6 +169,9 @@ export interface AppState {
   tasks: Loadable<ScheduledTask[]>;
   services: Loadable<ServiceItem[]>;
   tweaks: Loadable<TweakItem[]>;
+  power: Loadable<PowerPlan[]>;
+  dns: Loadable<DnsInfo>;
+  panels: Loadable<PanelItem[]>;
   junk: Loadable<JunkReport>;
   dialog: DialogId;
   notice: { kind: "error" | "info"; text: string; action?: NoticeAction } | null;
@@ -202,6 +215,9 @@ let state: AppState = {
   tasks: { data: null, loading: false, error: null },
   services: { data: null, loading: false, error: null },
   tweaks: { data: null, loading: false, error: null },
+  power: { data: null, loading: false, error: null },
+  dns: { data: null, loading: false, error: null },
+  panels: { data: null, loading: false, error: null },
   junk: { data: null, loading: false, error: null },
   dialog: null,
   notice: null,
@@ -356,7 +372,7 @@ export async function refreshScans() {
   }
 }
 
-async function loadInto<K extends "apps" | "startup" | "tasks" | "services" | "tweaks" | "junk">(key: K, fn: () => Promise<NonNullable<AppState[K]["data"]>>) {
+async function loadInto<K extends "apps" | "startup" | "tasks" | "services" | "tweaks" | "power" | "dns" | "panels" | "junk">(key: K, fn: () => Promise<NonNullable<AppState[K]["data"]>>) {
   setState({ [key]: { ...state[key], loading: true, error: null } } as Partial<AppState>);
   try {
     const data = await fn();
@@ -518,6 +534,40 @@ export function afterUndo(area: ChangeArea | null) {
   if (area === "tasks") void loadTasks();
   if (area === "services") void loadServices();
   if (area === "tweaks") void loadTweaks();
+  if (area === "system") {
+    void loadPower();
+    void loadDns();
+  }
+}
+
+// ---------------------------------------------------------------- System tab
+
+export const loadPower = () => loadInto("power", api.powerPlans);
+export const loadDns = () => loadInto("dns", api.dns);
+export const loadPanels = () => loadInto("panels", api.panels);
+
+async function changePower(change: () => Promise<number | null>, done: string) {
+  try {
+    const changeId = await change();
+    await loadPower();
+    notify("info", done, undoAction(changeId));
+    return "done";
+  } catch (e) {
+    if (errorCode(e) === "needs_admin") return "needsAdmin";
+    notify("error", errorMessage(e));
+    void loadPower();
+    return "failed";
+  }
+}
+
+export const setPowerPlan = (p: PowerPlan) => changePower(() => api.setPowerPlan(p.id), `Now using the ${p.name} power plan.`);
+export const addPowerPlan = (p: PowerPlan) => changePower(() => api.addPowerPlan(p.id), `Added the ${p.name} power plan. Select it and click Use this plan to switch to it.`);
+
+/** Set an adapter's DNS servers. Throws when Windows or Sift refuses, for the dialog to show. */
+export async function setDns(adapter: DnsAdapter, choice: DnsChoice) {
+  const changeId = await api.setDns(adapter.id, choice);
+  notify("info", choice.kind === "automatic" ? `${adapter.name} uses the network's DNS servers.` : `DNS servers changed for ${adapter.name}.`, undoAction(changeId));
+  await loadDns();
 }
 
 export function loadTweaks() {

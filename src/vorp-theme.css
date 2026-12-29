@@ -116,6 +116,7 @@ body {
 .tabstrip {
   padding: 2px 14px 10px;
   gap: 6px;
+  flex-wrap: wrap; /* narrow windows: a second row rather than hidden tabs */
   background: transparent;
   border: none;
 }

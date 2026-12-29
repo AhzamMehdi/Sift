@@ -203,6 +203,21 @@ let tweaks: MockTweak[] = [
   tweak("long-paths", "system", "Allow long file paths", "Programs that support it can use file paths longer than 260 characters. Programs that don't are unaffected.", "on", "restart", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem", "LongPathsEnabled", "1", "0"),
 ];
 
+/** System tab (src-tauri/src/power.rs, dns.rs), a sample. */
+let plans = [
+  { id: "381b4222-f694-41f0-9685-ff5bb260df2e", name: "Balanced", description: "Automatically balances performance with energy consumption on capable hardware.", active: true, added: true },
+  { id: "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", name: "High performance", description: "Favors speed over saving energy. The PC may use more power, run warmer and drain a battery sooner.", active: false, added: false },
+  { id: "e9a42b02-d5df-448d-aa00-03f14749eb61", name: "Ultimate Performance", description: "High performance with the last power-saving pauses removed.", active: false, added: false },
+];
+const dnsPresets = [
+  { id: "cloudflare", name: "Cloudflare", description: "A fast public DNS service. No filtering.", servers: ["1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001"] },
+  { id: "quad9", name: "Quad9", description: "A non-profit DNS service that blocks known malicious sites.", servers: ["9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9"] },
+];
+let adapters: { id: string; name: string; device: string; connected: boolean; inUse: string[]; own: string[]; choice: string }[] = [
+  { id: "{1}", name: "Wi-Fi", device: "Intel(R) Wi-Fi 6E AX211 160MHz", connected: true, inUse: ["192.168.1.1"], own: [], choice: "automatic" },
+  { id: "{2}", name: "Ethernet", device: "Intel(R) Ethernet Connection I219-V", connected: false, inUse: ["8.8.8.8"], own: ["8.8.8.8"], choice: "custom" },
+];
+
 const handlers: Record<string, (a: any) => unknown> = {
   vorp_session: () => ({ userId: "u1", username: "file_goblin", email: "goblin@example.com" }),
   vorp_report_usage: () => null,
@@ -349,6 +364,38 @@ const handlers: Record<string, (a: any) => unknown> = {
     const changeId = changed.length ? mockChange("tweaks", title, `${changed.length} registry values changed`, () => (tweaks = before)) : null;
     return { results, changeId, restorePoint: a.restorePoint ? 215 : null, applies, tweaks };
   },
+  list_power_plans: () => plans,
+  set_power_plan: (a) => {
+    const before = plans;
+    const was = plans.find((p) => p.active)!;
+    plans = plans.map((p) => ({ ...p, active: p.id === a.id }));
+    const to = plans.find((p) => p.active)!;
+    return mockChange("system", `Power plan: ${to.name}`, `Power plan: ${was.name} → ${to.name}`, () => (plans = before));
+  },
+  add_power_plan: (a) => {
+    const before = plans;
+    const p = plans.find((x) => x.id === a.id)!;
+    if (p.name === "Ultimate Performance") throw { code: "invalid_input", message: "Windows didn't keep Ultimate Performance. This PC may only support Balanced." };
+    plans = plans.map((x) => (x.id === a.id ? { ...x, added: true } : x));
+    return mockChange("system", `Added power plan ${p.name}`, `Added power plan ${p.name}`, () => (plans = before));
+  },
+  list_dns: () => ({ adapters, presets: dnsPresets }),
+  set_dns: async (a) => {
+    await new Promise((r) => setTimeout(r, 400));
+    const before = adapters;
+    const c = a.choice;
+    if (c.kind === "custom" && !/^[\d.,: a-f]+$/i.test(c.servers[0])) throw { code: "invalid_input", message: `${c.servers[0]} isn't an IP address. Enter addresses such as 1.1.1.1.` };
+    const own: string[] = c.kind === "automatic" ? [] : c.kind === "custom" ? c.servers[0].split(/[, ]+/) : dnsPresets.find((p) => p.id === c.id)!.servers;
+    adapters = adapters.map((x) => (x.id === a.id ? { ...x, own, inUse: own.length ? own : ["192.168.1.1"], choice: c.kind === "preset" ? c.id : c.kind } : x));
+    const name = before.find((x) => x.id === a.id)!.name;
+    return mockChange("system", `DNS servers for ${name}`, `${name}, IPv4 DNS servers: from the network → ${own.join(", ") || "from the network"}`, () => (adapters = before));
+  },
+  list_panels: () => [
+    { id: "control-panel", group: "controlPanel", name: "Control Panel", description: "All of the classic settings.", path: "C:\\Windows\\System32\\control.exe" },
+    { id: "network", group: "controlPanel", name: "Network Connections", description: "Network adapters: turn them on or off and change their settings.", path: "C:\\Windows\\System32\\ncpa.cpl" },
+    { id: "device-manager", group: "tools", name: "Device Manager", description: "Devices and their drivers.", path: "C:\\Windows\\System32\\devmgmt.msc" },
+    { id: "event-viewer", group: "tools", name: "Event Viewer", description: "Windows' logs of errors, warnings and events.", path: "C:\\Windows\\System32\\eventvwr.msc" },
+  ],
   list_changes: () => changeSets.map(({ undo: _, ...c }) => c),
   undo_change: (a) => {
     const c = changeSets.find((x) => x.id === a.id);

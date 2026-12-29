@@ -86,6 +86,7 @@ A traditional Windows desktop layout, following Microsoft's Win32 guidelines (Se
 | Installed Apps | Desktop and Microsoft Store apps: name, publisher, source, install date, size, version, safety; Uninstall | Uninstall registry keys (+ measured folder size from scans); Windows' package manager for Store and other packaged apps |
 | Startup | Show: startup apps with the enabled state Task Manager uses; scheduled tasks; services. Enable/Disable, or Automatic/Manual for services | Run keys, Startup folders, `StartupApproved`; Task Scheduler (COM); Service Control Manager |
 | Tweaks | Windows settings in groups (File Explorer, taskbar, privacy and more): on, off or partly on; tick to change, then Apply | Registry values the Settings app and Group Policy use |
+| System | Show: power plans; DNS servers per network adapter; Windows' own settings windows and tools | Power management API; IP Helper API; a fixed list of Windows programs |
 | Large Files | Largest files by size and type | Scan database |
 | Duplicates | Same-size candidates, verified byte for byte on request | Scan database + read-only file comparison |
 | Empty Folders | Topmost folders with no files or links anywhere inside | Scan database |
@@ -213,10 +214,34 @@ To see what every tweak reads on this PC, without changing anything:
 cargo test tweaks::tests::this_pc -- --ignored --nocapture
 ```
 
+## System
+
+The System tab has three lists, picked with **Show**:
+
+- **Power plans** (`src-tauri/src/power.rs`): the plans on this PC and the one in use, with
+  **Use this plan** to switch. High performance, Ultimate Performance and Power saver are
+  shown as "Not added" when the PC doesn't list them; **Add this plan** copies Windows' own
+  definition. Undo of a switch goes back to the plan used before. Undo of an addition deletes
+  the copy (Sift never deletes any other plan), unless it's in use.
+- **DNS servers** (`src-tauri/src/dns.rs`): for each Ethernet and Wi-Fi adapter, the servers in
+  use and whether they come from the network or are set on the adapter. **Change DNS** picks
+  a public service (Cloudflare, Google, Quad9, OpenDNS, AdGuard), your own addresses, or the
+  network's servers again, for IPv4 and IPv6 together: if one can't be set, the other is put
+  back. Needs Windows 10 version 2004 or later. Sift only stores the setting; it never
+  contacts a DNS server itself.
+- **Windows tools** (`src-tauri/src/panels.rs`): Control Panel pages and tools such as Device
+  Manager, opened from a fixed list. Tools this edition of Windows doesn't have aren't shown.
+
+To see the network adapters Sift reads on this PC, without changing anything:
+
+```
+cargo test dns::tests::this_pc -- --ignored --nocapture
+```
+
 ## Change history and restore points
 
 Every change Sift makes to a Windows setting (a startup app, a scheduled task, a service, a
-tweak, registry entries, services and tasks an uninstalled app left behind) is recorded with what it replaced (`src-tauri/src/changes.rs`), so it can be undone:
+tweak, a power plan, DNS servers, registry entries, services and tasks an uninstalled app left behind) is recorded with what it replaced (`src-tauri/src/changes.rs`), so it can be undone:
 
 - **Undo** appears in the message after each change, and **File > Change history** lists
   every change, newest first, each with Undo.
@@ -480,6 +505,9 @@ src-tauri/src/
   services.rs    services from the Service Control Manager, Automatic/Manual start
   tweaks.rs      tweaks: reading on/off state, availability, applying with change history
   tweaks/catalog.rs   the tweaks: each one's registry values, safety and when it applies
+  power.rs       power plans: list, switch, add the ones Windows ships
+  dns.rs         DNS servers per network adapter
+  panels.rs      Windows' own settings windows and tools, opened by id
   changes.rs     change history: what each change replaced, undo with a changed-since check
   restore.rs     Windows restore points (System Restore), System Protection settings
   uninstall.rs   starts an app's own uninstaller and watches for the app to disappear

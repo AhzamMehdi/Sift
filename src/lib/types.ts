@@ -499,7 +499,7 @@ export interface Changed<T> {
 }
 
 /** Which part of Sift made a change (src-tauri/src/changes.rs). */
-export type ChangeArea = "startup" | "tasks" | "services" | "uninstall" | "tweaks";
+export type ChangeArea = "startup" | "tasks" | "services" | "uninstall" | "tweaks" | "system";
 
 export interface ChangeSetInfo {
   id: number;
@@ -559,6 +559,55 @@ export interface TweakApplyReport {
   restorePoint: number | null;
   applies: TweakApplies | null;
   tweaks: TweakItem[];
+}
+
+// ---------------------------------------------------------------- System tab
+
+/** A power plan (src-tauri/src/power.rs). */
+export interface PowerPlan {
+  id: string;
+  name: string;
+  description: string;
+  active: boolean;
+  /** False for a plan Windows ships that this PC doesn't list; it can be added. */
+  added: boolean;
+}
+
+/** A network adapter's DNS servers (src-tauri/src/dns.rs). */
+export interface DnsAdapter {
+  id: string;
+  name: string;
+  device: string;
+  connected: boolean;
+  /** The servers Windows uses now, wherever they come from. */
+  inUse: string[];
+  /** The adapter's own servers; empty when it uses the network's. */
+  own: string[];
+  /** "automatic", a preset's id, or "custom". */
+  choice: string;
+}
+
+export interface DnsPreset {
+  id: string;
+  name: string;
+  description: string;
+  servers: string[];
+}
+
+export interface DnsInfo {
+  adapters: DnsAdapter[];
+  presets: DnsPreset[];
+}
+
+export type DnsChoice = { kind: "automatic" } | { kind: "preset"; id: string } | { kind: "custom"; servers: string[] };
+
+/** One of Windows' own settings windows or tools (src-tauri/src/panels.rs). */
+export interface PanelItem {
+  id: string;
+  group: "controlPanel" | "tools";
+  name: string;
+  description: string;
+  path: string;
 }
 
 /** What an uninstalled app left behind (src-tauri/src/leftovers.rs). */
