@@ -1,16 +1,16 @@
-// System: power plans, DNS servers, Windows features, repairs and Windows' own tools, picked
+// System: power plans, DNS servers, Windows Update, Windows features, repairs and Windows' own tools, picked
 // with Show.
 //
-// Power plan and DNS changes are recorded in File > Change history with what they replaced,
-// so Undo puts it back (src-tauri/src/power.rs, dns.rs). Features and repairs run Windows'
+// Power plan, DNS and Windows Update changes are recorded in File > Change history with what they replaced,
+// so Undo puts it back (src-tauri/src/power.rs, dns.rs, updates.rs). Features and repairs run Windows'
 // own command-line tools, one at a time, with progress above the list (features.rs,
 // repair.rs, jobs.rs); they go on when another tab is shown. Windows tools only open
 // (panels.rs); Sift changes nothing there.
 
 import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage } from "../lib/api";
-import { addPowerPlan, loadDns, loadFeatures, loadPanels, loadPower, loadRepairs, notify, openContextMenu, runRepair, setDns, setFeature, setPowerPlan, setState, updateSettings, useApp, type SystemView } from "../lib/store";
-import type { DnsAdapter, DnsChoice, DnsPreset, FeatureItem, PanelItem, PowerPlan, RepairItem } from "../lib/types";
+import { addPowerPlan, loadDns, loadFeatures, loadPanels, loadPower, loadRepairs, loadUpdates, notify, openContextMenu, runRepair, setDns, setFeature, setPowerPlan, setState, setUpdateMode, updateSettings, useApp, type SystemView } from "../lib/store";
+import type { DnsAdapter, DnsChoice, DnsPreset, FeatureItem, PanelItem, PolicyValue, PowerPlan, RepairItem, UpdateMode } from "../lib/types";
 import { Dialog, EmptyState, InfoBar, ProgressBar, PropRow, Splitter, ToolButton, ToolSep, usePaneWidth } from "../win/Controls";
 import { G, Glyph } from "../win/Glyph";
 import { formatDate } from "../lib/format";
@@ -21,6 +21,7 @@ import { AdminDialog, plural } from "./startupShared";
 export function SystemTab() {
   const view = useApp((s) => s.settings.systemView);
   if (view === "dns") return <DnsView />;
+  if (view === "updates") return <UpdatesView />;
   if (view === "features") return <FeaturesView />;
   if (view === "repairs") return <RepairsView />;
   if (view === "tools") return <ToolsView />;
@@ -35,6 +36,7 @@ function SystemViewPicker() {
       <select className="combo" value={view} onChange={(e) => updateSettings({ systemView: e.target.value as SystemView })} aria-label="Show">
         <option value="power">Power plans</option>
         <option value="dns">DNS servers</option>
+        <option value="updates">Windows Update</option>
         <option value="features">Windows features</option>
         <option value="repairs">Repairs</option>
         <option value="tools">Windows tools</option>
@@ -338,6 +340,164 @@ function DnsDialog({ adapter, presets, onClose }: { adapter: DnsAdapter; presets
         </p>
       )}
     </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------- Windows Update
+
+interface UpdateChoice {
+  mode: Exclude<UpdateMode, "custom">;
+  name: string;
+  feature: string;
+  quality: string;
+}
+
+const Values = ({ values }: { values: PolicyValue[] }) =>
+  values.map((v) => (
+    <div key={`${v.key}\\${v.name}`} className="mt-1">
+      <div className="selectable break-all" style={{ fontFamily: "var(--mono)", fontSize: 11 }}>
+        {v.key}\{v.name}
+      </div>
+      <div style={{ color: "var(--text-2)" }}>Now: {v.value}</div>
+    </div>
+  ));
+
+function UpdatesView() {
+  const updates = useApp((s) => s.updates);
+  const elevated = useApp((s) => s.system?.elevated ?? true);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [width, dragWidth] = usePaneWidth(360);
+  useLoaded(!!updates.data, loadUpdates);
+
+  const u = updates.data;
+  const rows: UpdateChoice[] = u
+    ? [
+        { mode: "default", name: "Windows' default", feature: "When Windows offers them", quality: "Right away" },
+        { mode: "delayed", name: "Delay updates", feature: `${u.featureDays} days after release`, quality: `${u.qualityDays} days after release` },
+      ]
+    : [];
+  const sel = rows.find((r) => r.mode === selected) ?? null;
+  const cant = (r: UpdateChoice) =>
+    u?.mode === r.mode
+      ? "This is what Windows does now."
+      : r.mode === "delayed" && u?.unavailable
+        ? u.unavailable
+        : !elevated
+          ? "Needs administrator rights, and Sift isn't running as administrator."
+          : null;
+  const apply = async (mode: UpdateMode, acknowledge: boolean) => {
+    setBusy(true);
+    await setUpdateMode(mode, acknowledge);
+    setBusy(false);
+  };
+  const use = (r: UpdateChoice) => {
+    if (busy || cant(r)) return;
+    if (r.mode === "delayed") setAsking(true);
+    else void apply(r.mode, false);
+  };
+  const paused = u?.pausedUntil && Date.parse(u.pausedUntil) > Date.now() ? formatDate(Date.parse(u.pausedUntil)) : null;
+
+  const columns: Column<UpdateChoice>[] = [
+    { key: "name", title: "Setting", width: 200, render: (r) => r.name },
+    { key: "status", title: "Status", width: 110, render: (r) => (u?.mode === r.mode ? "In use" : r.mode === "delayed" && u?.unavailable ? "Not available" : "") },
+    { key: "feature", title: "New Windows versions", width: 210, render: (r) => r.feature },
+    { key: "quality", title: "Monthly and security updates", width: 220, render: (r) => r.quality },
+  ];
+
+  return (
+    <>
+      <TabToolbar>
+        <SystemViewPicker />
+        <ToolSep />
+        <ToolButton glyph={G.check} label={sel?.mode === "delayed" ? "Use this…" : "Use this"} onClick={() => sel && use(sel)} disabled={!sel || busy || !!cant(sel)} title={(sel && cant(sel)) ?? undefined} />
+        <ToolButton glyph={G.settings} label="Open Windows Update" onClick={() => void openPanel("windows-update")} title="Check for updates or pause them in Windows' Settings" />
+        <ToolSep />
+        <CommonButtons onRefresh={() => void loadUpdates()} />
+      </TabToolbar>
+      {updates.error && <InfoBar>{updates.error}</InfoBar>}
+      {!u ? (
+        <EmptyState title={updates.loading ? "Reading update settings…" : "Update settings could not be read"} />
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          <ListView
+            id="updates"
+            ariaLabel="When Windows installs updates"
+            className="min-h-0 min-w-0 flex-1"
+            columns={columns}
+            rows={rows}
+            rowKey={(r) => r.mode}
+            selected={selected}
+            onSelect={(r) => setSelected(r.mode)}
+            onActivate={use}
+            onContextMenu={(r, e) => r && openContextMenu(e, [{ label: "&Use this", disabled: busy || !!cant(r), title: cant(r) ?? undefined, onClick: () => use(r) }])}
+            rowClass={(r) => (r.mode === "delayed" && u.unavailable ? "dim" : "")}
+          />
+          <Splitter direction="vertical" onDrag={dragWidth} />
+          <DetailsFrame width={width}>
+            <div className="flex h-full flex-col overflow-y-auto p-3">
+              {!sel ? (
+                <div style={{ color: "var(--text-2)" }}>Choose when Windows installs updates. Sift has no way to turn updates off.</div>
+              ) : sel.mode === "default" ? (
+                <>
+                  <div className="text-[13px] font-semibold">Windows' default</div>
+                  <p className="mt-2">Security and monthly updates arrive as soon as they're released, and new versions of Windows when Microsoft offers them to this PC.</p>
+                </>
+              ) : (
+                <>
+                  <div className="text-[13px] font-semibold">Delay updates</div>
+                  <p className="mt-2">
+                    New versions of Windows wait {u.featureDays} days, so others find their problems first. Monthly updates wait {u.qualityDays} days, long enough
+                    for a bad one to be withdrawn.
+                  </p>
+                  <p className="mt-2">
+                    Monthly updates include security fixes, so those arrive {u.qualityDays} days late too. Preview versions of Windows can only wait 14 days for new
+                    versions.
+                  </p>
+                  {u.unavailable && <p className="mt-2 font-semibold">{u.unavailable}</p>}
+                </>
+              )}
+              {u.mode === "custom" && (
+                <div className="mt-3 border-t pt-2" style={{ borderColor: "var(--line)" }}>
+                  <b>Other delays are set on this PC</b>
+                  <div style={{ color: "var(--text-2)" }}>By another program or an organization. Either choice here replaces them; Undo puts them back.</div>
+                </div>
+              )}
+              {paused && <p className="mt-3">Updates are paused in Windows Update until {paused}.</p>}
+              {u.delays.length > 0 && (
+                <div className="mt-3 border-t pt-2" style={{ borderColor: "var(--line)" }}>
+                  <b>Delays set now</b>
+                  <Values values={u.delays} />
+                </div>
+              )}
+              {u.others.length > 0 && (
+                <div className="mt-3 border-t pt-2" style={{ borderColor: "var(--line)" }}>
+                  <b>Other update policies</b>
+                  <div style={{ color: "var(--text-2)" }}>Set by another program or an organization. They can also change how updates work, and Sift leaves them alone.</div>
+                  <Values values={u.others} />
+                </div>
+              )}
+            </div>
+          </DetailsFrame>
+        </div>
+      )}
+      {asking && u && (
+        <RunDialog
+          title="Delay Windows updates"
+          action="Delay updates"
+          warning={`Security fixes arrive ${u.qualityDays} days after release instead of right away.`}
+          onRun={() => void apply("delayed", true)}
+          onClose={() => setAsking(false)}
+        >
+          New versions of Windows will wait {u.featureDays} days, and monthly updates {u.qualityDays} days. Windows Update may then say that some settings are managed by
+          your organization. You can undo this at any time.
+        </RunDialog>
+      )}
+      <TabStatus>
+        <div className="min-w-0 flex-1">{u && (u.mode === "default" ? "Updates aren't delayed" : u.mode === "delayed" ? "Updates are delayed" : "Other update delays are set")}</div>
+      </TabStatus>
+    </>
   );
 }
 

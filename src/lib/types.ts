@@ -610,6 +610,29 @@ export interface PanelItem {
   path: string;
 }
 
+/** When Windows installs updates (src-tauri/src/updates.rs). "custom": other delays than Sift's. */
+export type UpdateMode = "default" | "delayed" | "custom";
+
+export interface PolicyValue {
+  key: string;
+  name: string;
+  value: string;
+}
+
+export interface UpdateSettings {
+  mode: UpdateMode;
+  featureDays: number;
+  qualityDays: number;
+  /** The delay values set now. */
+  delays: PolicyValue[];
+  /** Other update policies on this PC, which Sift leaves alone. */
+  others: PolicyValue[];
+  /** When a pause made in Windows Update ends; may be in the past. */
+  pausedUntil: string | null;
+  /** Why updates can't be delayed here, if they can't. */
+  unavailable: string | null;
+}
+
 /** An optional Windows feature (src-tauri/src/features.rs). */
 export interface FeatureItem {
   id: string;

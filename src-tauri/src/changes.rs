@@ -435,6 +435,11 @@ mod platform {
     }
 }
 
+/// Put back one change that was just made and isn't recorded yet.
+pub fn revert(change: &Change) -> AppResult<()> {
+    platform::revert(change)
+}
+
 /// Bytes as a lowercase hex string in JSON.
 mod hex {
     use serde::{Deserialize, Deserializer, Serializer};

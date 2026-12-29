@@ -8,6 +8,7 @@
 //! - making a service start automatically or manually (`services::set_automatic`);
 //! - turning tweaks on or off (`tweaks::apply`, registry values from its catalog);
 //! - switching or adding a power plan (`power`) and setting an adapter's DNS servers (`dns`);
+//! - choosing when Windows installs updates (`updates`, four policy values);
 //! - turning a Windows feature on or off (`features`) and running one of Windows' own repairs
 //!   (`repair`), each from a fixed list, through Windows' own tools (`jobs`);
 //! - starting an app's own uninstaller (`uninstall`, from an app id);
@@ -44,6 +45,7 @@ use crate::startup::{self, StartupItem};
 use crate::tasks::{self, ScheduledTask};
 use crate::tweaks::{self, ApplyReport, Choice, TweakItem};
 use crate::uninstall::{self, UninstallStarted};
+use crate::updates::{self, Mode, UpdateSettings};
 use crate::apps;
 
 fn ensure_idle(state: &AppState) -> AppResult<()> {
@@ -346,6 +348,25 @@ pub async fn set_dns(state: State<'_, AppState>, id: String, choice: DnsChoice) 
     blocking(move || {
         let (name, changes) = dns::set(&id, &choice)?;
         Ok(record_system(&db_path, &format!("DNS servers for {name}"), &changes))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn get_update_settings() -> AppResult<UpdateSettings> {
+    blocking(|| Ok(updates::get())).await
+}
+
+/// Choose when Windows installs updates. Delaying them needs `acknowledge`. Returns the
+/// change history entry (None if it was set like that already).
+#[tauri::command]
+pub async fn set_update_mode(state: State<'_, AppState>, mode: Mode, acknowledge: bool) -> AppResult<Option<i64>> {
+    let db_path = state.db_path.clone();
+    let _guard = busy_guard(&state)?;
+    blocking(move || {
+        let changes = updates::set(mode, acknowledge)?;
+        let title = if mode == Mode::Delayed { "Windows updates: delayed" } else { "Windows updates: Windows' default" };
+        Ok(record_system(&db_path, title, &changes))
     })
     .await
 }

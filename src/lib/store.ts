@@ -25,6 +25,8 @@ import type {
   DnsInfo,
   PanelItem,
   FeatureItem,
+  UpdateMode,
+  UpdateSettings,
   RepairItem,
   RepairReport,
   PowerPlan,
@@ -79,7 +81,7 @@ export interface Settings {
 }
 
 export type StartupView = "apps" | "tasks" | "services";
-export type SystemView = "power" | "dns" | "features" | "repairs" | "tools";
+export type SystemView = "power" | "dns" | "updates" | "features" | "repairs" | "tools";
 
 const DEFAULTS: Settings = {
   theme: "dark",
@@ -175,6 +177,7 @@ export interface AppState {
   power: Loadable<PowerPlan[]>;
   dns: Loadable<DnsInfo>;
   panels: Loadable<PanelItem[]>;
+  updates: Loadable<UpdateSettings>;
   features: Loadable<FeatureItem[]>;
   repairs: Loadable<RepairItem[]>;
   /** The Windows tool running now (one at a time). It goes on when another tab is shown. */
@@ -230,6 +233,7 @@ let state: AppState = {
   power: { data: null, loading: false, error: null },
   dns: { data: null, loading: false, error: null },
   panels: { data: null, loading: false, error: null },
+  updates: { data: null, loading: false, error: null },
   features: { data: null, loading: false, error: null },
   repairs: { data: null, loading: false, error: null },
   job: null,
@@ -390,7 +394,7 @@ export async function refreshScans() {
   }
 }
 
-async function loadInto<K extends "apps" | "startup" | "tasks" | "services" | "tweaks" | "power" | "dns" | "panels" | "features" | "repairs" | "junk">(key: K, fn: () => Promise<NonNullable<AppState[K]["data"]>>) {
+async function loadInto<K extends "apps" | "startup" | "tasks" | "services" | "tweaks" | "power" | "dns" | "panels" | "updates" | "features" | "repairs" | "junk">(key: K, fn: () => Promise<NonNullable<AppState[K]["data"]>>) {
   setState({ [key]: { ...state[key], loading: true, error: null } } as Partial<AppState>);
   try {
     const data = await fn();
@@ -555,6 +559,7 @@ export function afterUndo(area: ChangeArea | null) {
   if (area === "system") {
     void loadPower();
     void loadDns();
+    void loadUpdates();
   }
 }
 
@@ -563,6 +568,22 @@ export function afterUndo(area: ChangeArea | null) {
 export const loadPower = () => loadInto("power", api.powerPlans);
 export const loadDns = () => loadInto("dns", api.dns);
 export const loadPanels = () => loadInto("panels", api.panels);
+
+export const loadUpdates = () => loadInto("updates", api.updateSettings);
+
+export async function setUpdateMode(mode: UpdateMode, acknowledge: boolean) {
+  try {
+    const changeId = await api.setUpdateMode(mode, acknowledge);
+    notify(
+      "info",
+      mode === "delayed" ? "Windows updates are delayed, starting the next time Windows checks for updates." : "Windows decides when updates are installed again.",
+      undoAction(changeId),
+    );
+  } catch (e) {
+    notify("error", errorMessage(e));
+  }
+  await loadUpdates();
+}
 
 export const loadFeatures = () => loadInto("features", api.features);
 export const loadRepairs = () => loadInto("repairs", api.repairs);

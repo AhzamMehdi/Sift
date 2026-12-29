@@ -86,7 +86,7 @@ A traditional Windows desktop layout, following Microsoft's Win32 guidelines (Se
 | Installed Apps | Desktop and Microsoft Store apps: name, publisher, source, install date, size, version, safety; Uninstall | Uninstall registry keys (+ measured folder size from scans); Windows' package manager for Store and other packaged apps |
 | Startup | Show: startup apps with the enabled state Task Manager uses; scheduled tasks; services. Enable/Disable, or Automatic/Manual for services | Run keys, Startup folders, `StartupApproved`; Task Scheduler (COM); Service Control Manager |
 | Tweaks | Windows settings in groups (File Explorer, taskbar, privacy and more): on, off or partly on; tick to change, then Apply | Registry values the Settings app and Group Policy use |
-| System | Show: power plans; DNS servers per network adapter; Windows features; repairs; Windows' own settings windows and tools | Power management API; IP Helper API; WMI and DISM; sfc, DISM, netsh and ipconfig; a fixed list of Windows programs |
+| System | Show: power plans; DNS servers per network adapter; when Windows installs updates; Windows features; repairs; Windows' own settings windows and tools | Power management API; IP Helper API; WMI and DISM; sfc, DISM, netsh and ipconfig; a fixed list of Windows programs |
 | Large Files | Largest files by size and type | Scan database |
 | Duplicates | Same-size candidates, verified byte for byte on request | Scan database + read-only file comparison |
 | Empty Folders | Topmost folders with no files or links anywhere inside | Scan database |
@@ -204,7 +204,7 @@ Explorer restarts, after signing out, or after a restart.
   password was typed into the UAC prompt, that is another account, so Sift doesn't offer
   these tweaks and says why, rather than change the wrong account's settings.
 - Only registry settings: tweaks never disable Windows' services or scheduled tasks
-  (Protected), install or remove anything, or change Windows Update.
+  (Protected), or install or remove anything.
 - After applying, Sift tells running apps that settings changed (`WM_SETTINGCHANGE`), as the
   Settings app does, so some changes show without signing out.
 
@@ -216,7 +216,7 @@ cargo test tweaks::tests::this_pc -- --ignored --nocapture
 
 ## System
 
-The System tab has five lists, picked with **Show**:
+The System tab has six lists, picked with **Show**:
 
 - **Power plans** (`src-tauri/src/power.rs`): the plans on this PC and the one in use, with
   **Use this plan** to switch. High performance, Ultimate Performance and Power saver are
@@ -229,6 +229,13 @@ The System tab has five lists, picked with **Show**:
   network's servers again, for IPv4 and IPv6 together: if one can't be set, the other is put
   back. Needs Windows 10 version 2004 or later. Sift only stores the setting; it never
   contacts a DNS server itself.
+- **Windows Update** (`src-tauri/src/updates.rs`): Windows' default, or **Delay updates**, which
+  waits 365 days for new versions of Windows and 4 days for monthly updates. Monthly updates
+  include security fixes, so those wait 4 days too, and turning it on needs a confirmation.
+  It sets four of Microsoft's documented policies under
+  `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate`, with Undo. Windows Home doesn't
+  support them, so Sift says so there. Other update policies (an organization's, or another
+  program's) are shown and left alone. Sift has no way to turn updates off.
 - **Windows features** (`src-tauri/src/features.rs`): 15 optional parts of Windows people look
   for (Windows Sandbox, WSL, Hyper-V, .NET Framework 3.5, SMB 1.0 and others), those this
   edition has, with whether each is on (read through WMI). Turning one on or off runs
@@ -254,7 +261,7 @@ cargo test dns::tests::this_pc -- --ignored --nocapture
 ## Change history and restore points
 
 Every change Sift makes to a Windows setting (a startup app, a scheduled task, a service, a
-tweak, a power plan, DNS servers, registry entries, services and tasks an uninstalled app left behind) is recorded with what it replaced (`src-tauri/src/changes.rs`), so it can be undone:
+tweak, a power plan, DNS servers, update delays, registry entries, services and tasks an uninstalled app left behind) is recorded with what it replaced (`src-tauri/src/changes.rs`), so it can be undone:
 
 - **Undo** appears in the message after each change, and **File > Change history** lists
   every change, newest first, each with Undo.
@@ -520,6 +527,7 @@ src-tauri/src/
   tweaks/catalog.rs   the tweaks: each one's registry values, safety and when it applies
   power.rs       power plans: list, switch, add the ones Windows ships
   dns.rs         DNS servers per network adapter
+  updates.rs     when Windows installs updates: delay policies, with undo
   features.rs    optional Windows features: state from WMI, on/off through DISM
   repair.rs      Windows' own checks and repairs, from a fixed list
   jobs.rs        runs a Windows command-line tool: progress, output, exit code

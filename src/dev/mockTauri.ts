@@ -218,6 +218,12 @@ let adapters: { id: string; name: string; device: string; connected: boolean; in
   { id: "{2}", name: "Ethernet", device: "Intel(R) Ethernet Connection I219-V", connected: false, inUse: ["8.8.8.8"], own: ["8.8.8.8"], choice: "custom" },
 ];
 
+let updateSettings = {
+  mode: "custom", featureDays: 365, qualityDays: 4, unavailable: null as string | null,
+  delays: [{ key: "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate", name: "DeferQualityUpdatesPeriodInDays", value: "14" }],
+  others: [{ key: "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU", name: "NoAutoUpdate", value: "1" }],
+  pausedUntil: new Date(now + 5 * day).toISOString() as string | null,
+};
 let features = [
   { id: "Containers-DisposableClientVM", name: "Windows Sandbox", description: "A throwaway copy of Windows in a window, for trying programs safely.", on: false, onWarning: "It turns on Windows' hypervisor.", offWarning: null },
   { id: "NetFx3", name: ".NET Framework 3.5", description: "Runs older apps made for .NET 2.0, 3.0 and 3.5.", on: false, onWarning: null, offWarning: "Apps made for .NET 2.0 to 3.5 stop starting." },
@@ -403,6 +409,13 @@ const handlers: Record<string, (a: any) => unknown> = {
     adapters = adapters.map((x) => (x.id === a.id ? { ...x, own, inUse: own.length ? own : ["192.168.1.1"], choice: c.kind === "preset" ? c.id : c.kind } : x));
     const name = before.find((x) => x.id === a.id)!.name;
     return mockChange("system", `DNS servers for ${name}`, `${name}, IPv4 DNS servers: from the network → ${own.join(", ") || "from the network"}`, () => (adapters = before));
+  },
+  get_update_settings: () => updateSettings,
+  set_update_mode: (a) => {
+    const before = updateSettings;
+    const key = "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate";
+    updateSettings = { ...before, mode: a.mode, delays: a.mode === "delayed" ? [{ key, name: "DeferFeatureUpdatesPeriodInDays", value: "365" }, { key, name: "DeferQualityUpdatesPeriodInDays", value: "4" }] : [] };
+    return mockChange("system", a.mode === "delayed" ? "Windows updates: delayed" : "Windows updates: Windows' default", `${key}\\DeferQualityUpdatesPeriodInDays: not set → 4`, () => (updateSettings = before));
   },
   list_features: () => features,
   set_feature: async (a) => {

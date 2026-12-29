@@ -33,6 +33,7 @@ mod tools;
 mod tray;
 mod tweaks;
 mod uninstall;
+mod updates;
 #[cfg(feature = "vorp")]
 mod update;
 #[cfg(feature = "vorp")]
@@ -177,6 +178,8 @@ pub fn run() {
             cmd_removal::add_power_plan,
             cmd_removal::list_dns,
             cmd_removal::set_dns,
+            cmd_removal::get_update_settings,
+            cmd_removal::set_update_mode,
             cmd_removal::list_features,
             cmd_removal::set_feature,
             cmd_removal::list_repairs,

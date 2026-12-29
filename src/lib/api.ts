@@ -24,6 +24,8 @@ import type {
   DnsInfo,
   PanelItem,
   FeatureItem,
+  UpdateMode,
+  UpdateSettings,
   RepairItem,
   RepairReport,
   PowerPlan,
@@ -191,6 +193,8 @@ export const api = {
   addPowerPlan: (id: string) => invoke<number | null>("add_power_plan", { id }),
   dns: () => invoke<DnsInfo>("list_dns"),
   setDns: (id: string, choice: DnsChoice) => invoke<number | null>("set_dns", { id, choice }),
+  updateSettings: () => invoke<UpdateSettings>("get_update_settings"),
+  setUpdateMode: (mode: UpdateMode, acknowledge: boolean) => invoke<number | null>("set_update_mode", { mode, acknowledge }),
   features: () => invoke<FeatureItem[]>("list_features"),
   setFeature: (id: string, on: boolean, acknowledge: boolean, onProgress: (percent: number) => void) =>
     invoke<{ restart: boolean }>("set_feature", { id, on, acknowledge, onProgress: percentChannel(onProgress) }),

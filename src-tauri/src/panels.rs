@@ -70,6 +70,10 @@ pub struct PanelItem {
     pub path: String,
 }
 
+/// Windows Update in Settings: a page rather than a file, so it isn't in the list.
+#[cfg(windows)]
+const WINDOWS_UPDATE: &str = "windows-update";
+
 fn windows_dir() -> std::path::PathBuf {
     std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()).into()
 }
@@ -86,11 +90,9 @@ pub fn list() -> Vec<PanelItem> {
 
 #[cfg(windows)]
 pub fn open(id: &str) -> AppResult<()> {
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
-    use crate::winreg::wide;
-
+    if id == WINDOWS_UPDATE {
+        return start("ms-settings:windowsupdate", "");
+    }
     let item = list().into_iter().find(|p| p.id == id).ok_or_else(|| AppError::InvalidInput("This PC doesn't have that Windows tool.".into()))?;
     let (file, args) = if item.path.to_ascii_lowercase().ends_with(".cpl") {
         // control.exe takes the panel's file name; the panels are all in System32.
@@ -99,7 +101,17 @@ pub fn open(id: &str) -> AppResult<()> {
     } else {
         (item.path, String::new())
     };
-    let (verb, file, args) = (wide("open"), wide(&file), wide(&args));
+    start(&file, &args)
+}
+
+#[cfg(windows)]
+fn start(file: &str, args: &str) -> AppResult<()> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    use crate::winreg::wide;
+
+    let (verb, file, args) = (wide("open"), wide(file), wide(args));
     // SAFETY: valid NUL-terminated strings; the folder may be null.
     let rc = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), args.as_ptr(), std::ptr::null(), SW_SHOWNORMAL) } as isize;
     if rc > 32 {

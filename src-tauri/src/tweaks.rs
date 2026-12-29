@@ -378,7 +378,8 @@ mod win {
         }
     }
 
-    pub(super) struct Live;
+    /// This PC's registry.
+    pub struct Live;
 
     impl Read for Live {
         fn value(&self, hive: Hive, key: &str, name: &str) -> Option<RegData> {
@@ -414,7 +415,7 @@ mod win {
     }
 
     /// Make one write. Returns the change, or None when the setting was already like that.
-    fn execute(w: &Write) -> Result<Option<Change>, String> {
+    pub fn execute(w: &Write) -> Result<Option<Change>, String> {
         match *w {
             Write::Set { hive, key, name, val } => {
                 let at = location(hive, key);
@@ -570,7 +571,7 @@ mod win {
 }
 
 #[cfg(windows)]
-pub use win::{apply, list};
+pub use win::{Live, apply, execute, list};
 
 #[cfg(not(windows))]
 pub fn list() -> Vec<TweakItem> {
