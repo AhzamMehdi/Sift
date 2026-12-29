@@ -38,6 +38,10 @@ fn scanned() -> (Env, ScanSummary) {
     write(&env.root.join("sub").join("b.mp4"), 1_000);
     write(&env.root.join("sub").join("deep").join("c.bin"), 5_000);
     fs::create_dir(env.root.join("empty")).unwrap();
+    scan_env(env)
+}
+
+fn scan_env(env: Env) -> (Env, ScanSummary) {
     let root = scan::normalize_root(env.root.to_str().unwrap()).unwrap();
     let prepared = scan::prepare(&env.db, root, false).unwrap();
     let opts = RunOptions { threads: 2, batch_size: 3, progress_interval: Duration::from_millis(5) };
@@ -68,6 +72,7 @@ fn assert_consistent(conn: &Connection, scan: &ScanSummary) {
         let d = db::get_entry(conn, id).unwrap();
         let kids = db::children_page(conn, id, SortKey::Name, false, 0, 10_000).unwrap().items;
         assert_eq!(d.size, kids.iter().map(|k| k.size).sum::<u64>(), "size of {}", d.name);
+        assert_eq!(d.linked_bytes, kids.iter().map(|k| k.linked_bytes).sum::<u64>(), "linked bytes of {}", d.name);
         assert_eq!(d.child_count, kids.len() as u64, "child count of {}", d.name);
         let files: u64 = kids.iter().map(|k| if k.kind == EntryKind::File { 1 } else { k.file_count }).sum();
         assert_eq!(d.file_count, files, "file count of {}", d.name);
@@ -280,4 +285,86 @@ fn recycle_bin_moves_a_file() {
     let result = with_sta(move || RecycleBin { owner: 0 }.remove(&target, false)).unwrap();
     assert_eq!(result, Ok(()));
     assert!(!file.exists());
+}
+
+/// one/a.mp4 (1 000), also named one/a2.mp4, two/b.bin and three/c.bin; one/own.txt (10).
+/// `None` if the temporary folder isn't on NTFS, where Sift can't tell.
+#[cfg(windows)]
+fn linked() -> Option<(Env, ScanSummary)> {
+    let env = env();
+    let a = env.root.join("one").join("a.mp4");
+    write(&a, 1_000);
+    write(&env.root.join("one").join("own.txt"), 10);
+    fs::hard_link(&a, env.root.join("one").join("a2.mp4")).unwrap();
+    for (dir, name) in [("two", "b.bin"), ("three", "c.bin")] {
+        fs::create_dir(env.root.join(dir)).unwrap();
+        fs::hard_link(&a, env.root.join(dir).join(name)).unwrap();
+    }
+    if !scan::listing::has_file_ids(&env.root) {
+        return None;
+    }
+    Some(scan_env(env))
+}
+
+/// Whatever the order, only the item that takes the last name frees the file, the plan says
+/// the same as the result, and the scan stays consistent after every step.
+#[cfg(windows)]
+#[test]
+fn a_hard_linked_file_is_freed_with_its_last_name() {
+    for order in [["one", "two", "three"], ["three", "two", "one"], ["two", "one", "three"]] {
+        for together in [true, false] {
+            let Some((env, scan)) = linked() else { return };
+            let mut conn = db::open(&env.db).unwrap();
+            let root = scan.root_entry_id.unwrap();
+            assert_eq!(scan.total_size, 1_010);
+            assert_consistent(&conn, &scan);
+            let ids: Vec<i64> = order.iter().map(|n| child(&conn, root, n).unwrap().id).collect();
+            let expected: Vec<u64> = order
+                .iter()
+                .enumerate()
+                .map(|(i, n)| if i == 2 { 1_000 } else { 0 } + if *n == "one" { 10 } else { 0 })
+                .collect();
+
+            let safe = rated(SafetyLevel::Safe);
+            let mut freed = Vec::new();
+            for step in if together { vec![ids.clone()] } else { ids.iter().map(|i| vec![*i]).collect() } {
+                let plan = plan(&conn, &step, &safe).unwrap();
+                let report = execute(&mut conn, &step, false, &safe, &Permanent).unwrap();
+                assert!(report.results.iter().all(|r| r.outcome == Outcome::Removed), "{:?}", report.results);
+                let got: Vec<u64> = report.results.iter().map(|r| r.bytes_freed).collect();
+                assert_eq!(plan.items.iter().map(|i| i.size).collect::<Vec<_>>(), got, "plan and result");
+                assert_eq!((plan.bytes, report.bytes_freed), (got.iter().sum(), got.iter().sum()));
+                freed.extend(got);
+                assert_consistent(&conn, &scan);
+            }
+            assert_eq!(freed, expected, "{order:?}, together: {together}");
+            assert_eq!(db::get_scan(&conn, scan.id).unwrap().total_size, 0);
+        }
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn removing_the_counted_name_moves_the_size_to_another() {
+    let Some((env, scan)) = linked() else { return };
+    let mut conn = db::open(&env.db).unwrap();
+    let root = scan.root_entry_id.unwrap();
+    let one = child(&conn, root, "one").unwrap();
+    let counted = child(&conn, one.id, "a.mp4").unwrap();
+    assert_eq!(counted.size, 1_000);
+    let safe = rated(SafetyLevel::Safe);
+
+    let p = plan(&conn, &[counted.id], &safe).unwrap();
+    assert_eq!((p.bytes, p.items[0].size, p.items[0].kept_bytes), (0, 0, 1_000));
+    let r = execute(&mut conn, &[counted.id], false, &safe, &Permanent).unwrap();
+    assert_eq!((r.results[0].outcome, r.bytes_freed), (Outcome::Removed, 0));
+    assert!(r.results[0].message.is_some());
+    assert_consistent(&conn, &scan);
+    assert_eq!(db::get_scan(&conn, scan.id).unwrap().total_size, 1_010, "nothing was freed");
+
+    // The name that took over can be removed too: it isn't mistaken for a changed file.
+    let heir: i64 = conn.query_row("SELECT id FROM entries WHERE link_group IS NOT NULL AND linked_bytes = 0", [], |r| r.get(0)).unwrap();
+    let r = execute(&mut conn, &[heir], false, &safe, &Permanent).unwrap();
+    assert_eq!((r.results[0].outcome, r.bytes_freed), (Outcome::Removed, 0));
+    assert_consistent(&conn, &scan);
 }

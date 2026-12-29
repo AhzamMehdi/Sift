@@ -16,6 +16,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::categories::Category;
 use crate::error::{AppError, AppResult};
 use crate::model::*;
+use crate::scan::links::LinkRow;
 
 pub const SCHEMA_VERSION: i64 = 3;
 
@@ -59,7 +60,7 @@ CREATE TABLE IF NOT EXISTS entries (
     name        TEXT    NOT NULL,
     kind        INTEGER NOT NULL,            -- 0 file, 1 directory, 2 link
     extension   TEXT,
-    size        INTEGER NOT NULL DEFAULT 0,  -- logical size; directories: sum of descendants
+    size        INTEGER NOT NULL DEFAULT 0,  -- logical size, each hard-linked file once; directories: sum of descendants
     file_count  INTEGER NOT NULL DEFAULT 0,  -- directories: descendant files
     dir_count   INTEGER NOT NULL DEFAULT 0,  -- directories: descendant directories
     child_count INTEGER NOT NULL DEFAULT 0,  -- directories: direct children
@@ -162,6 +163,19 @@ pub fn init(path: &Path) -> AppResult<()> {
             }
         }
     }
+    // Hard links (scan/links.rs). Older builds ignore these columns, so the version stays at 3.
+    // Scans made before them keep zeros: every name counts until the next scan.
+    let has_links: bool =
+        conn.query_row("SELECT COUNT(*) > 0 FROM pragma_table_info('entries') WHERE name = 'link_group'", [], |r| r.get(0))?;
+    if !has_links {
+        conn.execute_batch(
+            "BEGIN;
+             ALTER TABLE entries ADD COLUMN linked_bytes INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE entries ADD COLUMN link_group INTEGER;
+             COMMIT;",
+        )?;
+    }
+    conn.execute_batch("CREATE INDEX IF NOT EXISTS idx_entries_link_group ON entries(link_group) WHERE link_group IS NOT NULL;")?;
     conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
 
     // Any scan still marked running belongs to a previous process that exited mid-scan.
@@ -277,6 +291,7 @@ pub fn prune_superseded(conn: &Connection, keep_scan_id: i64) -> AppResult<u64> 
 pub struct DirTotal {
     pub id: i64,
     pub size: u64,
+    pub linked_bytes: u64,
     pub cats: [u64; CAT_SLOTS],
     pub file_count: u64,
     pub dir_count: u64,
@@ -287,6 +302,8 @@ pub struct DirTotal {
 
 pub enum WriteMsg {
     Entries(Vec<EntryRecord>),
+    /// Names of files that have several. Sent after every entry is.
+    Links(Vec<LinkRow>),
     DirTotals(Vec<DirTotal>),
 }
 
@@ -324,12 +341,20 @@ pub fn run_writer(conn: Connection, scan_id: i64, rx: Receiver<WriteMsg>) -> App
                 written += batch.len() as u64;
                 since_commit += batch.len();
             }
+            WriteMsg::Links(rows) => {
+                let mut stmt = conn
+                    .prepare_cached("UPDATE entries SET size = size - ?2, linked_bytes = ?2, link_group = ?3 WHERE id = ?1")?;
+                for r in &rows {
+                    stmt.execute(params![r.entry_id, r.linked_bytes as i64, r.group])?;
+                }
+                since_commit += rows.len();
+            }
             WriteMsg::DirTotals(totals) => {
                 let mut stmt = conn.prepare_cached(&format!(
                     "UPDATE entries SET size = ?2, file_count = ?3, dir_count = ?4, child_count = ?5,
-                                        access = ?6, scan_state = ?7, {}
+                                        access = ?6, scan_state = ?7, linked_bytes = ?8, {}
                      WHERE id = ?1",
-                    CAT_COLUMNS.iter().enumerate().map(|(i, c)| format!("{c} = ?{}", i + 8)).collect::<Vec<_>>().join(", ")
+                    CAT_COLUMNS.iter().enumerate().map(|(i, c)| format!("{c} = ?{}", i + 9)).collect::<Vec<_>>().join(", ")
                 ))?;
                 for t in &totals {
                     let c = t.cats.map(|b| b as i64);
@@ -341,6 +366,7 @@ pub fn run_writer(conn: Connection, scan_id: i64, rx: Receiver<WriteMsg>) -> App
                         t.child_count as i64,
                         t.access.to_db(),
                         t.scan_state.to_db(),
+                        t.linked_bytes as i64,
                         c[0],
                         c[1],
                         c[2],
@@ -371,7 +397,7 @@ pub fn run_writer(conn: Connection, scan_id: i64, rx: Receiver<WriteMsg>) -> App
 pub(crate) const ENTRY_COLS: &str = "id, parent_id, name, kind, extension, size, file_count, dir_count, child_count,
                           modified_ms, created_ms, attributes, scan_state, access,
                           video_bytes, audio_bytes, image_bytes, document_bytes, archive_bytes,
-                          executable_bytes, code_bytes, data_bytes, system_bytes";
+                          executable_bytes, code_bytes, data_bytes, system_bytes, linked_bytes, link_group";
 
 pub(crate) fn entry_from_row(r: &Row<'_>) -> rusqlite::Result<EntryDto> {
     let kind = EntryKind::from_db(r.get(3)?);
@@ -408,6 +434,8 @@ pub(crate) fn entry_from_row(r: &Row<'_>) -> rusqlite::Result<EntryDto> {
             }
             b
         },
+        linked_bytes: r.get::<_, i64>(14 + CAT_SLOTS)? as u64,
+        link_group: r.get(15 + CAT_SLOTS)?,
         safety: None,
     })
 }
@@ -466,6 +494,18 @@ pub fn ancestors(conn: &Connection, id: i64) -> AppResult<Vec<Crumb>> {
         return Err(AppError::NotFound(format!("entry {id}")));
     }
     Ok(crumbs)
+}
+
+/// The other names of a hard-linked file within its scan, the counted one first.
+pub fn other_names(conn: &Connection, e: &EntryDto, limit: u64) -> AppResult<Vec<LinkName>> {
+    let Some(group) = e.link_group else { return Ok(vec![]) };
+    let ids: Vec<i64> = conn
+        .prepare("SELECT id FROM entries WHERE link_group = ?1 AND id != ?2 ORDER BY linked_bytes, id LIMIT ?3")?
+        .query_map(params![group, e.id, limit as i64], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    ids.into_iter()
+        .map(|id| Ok(LinkName { entry_id: id, path: path_from_crumbs(&ancestors(conn, id)?).to_string_lossy().into_owned() }))
+        .collect()
 }
 
 /// Rebuild a filesystem path from a root-first ancestor list.

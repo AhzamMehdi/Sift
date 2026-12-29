@@ -516,7 +516,8 @@ with `python -m http.server -d site` and open http://localhost:8000.
 
 ```
 src-tauri/src/
-  scan/          parallel, cancellable walker; folder totals (size, counts, bytes per type)
+  scan/          parallel, cancellable walker; folder totals (size, counts, bytes per type),
+                 hard-linked files counted once
   db.rs          SQLite schema (versioned), streaming writer, tree/children/search queries
   tools.rs       large files, duplicate candidates, empty folders, insights, path lookup
   dupes.rs       byte-for-byte duplicate verification (skips online-only and changed files)
@@ -560,8 +561,11 @@ src/
 
 ## Known limitations
 
-- Hard-linked files (common in `C:\Windows\WinSxS`) are counted once per link in scans.
-  The Duplicates tab detects hard links when it compares contents.
+- Files with several names (hard links, common in `C:\Windows\WinSxS`) are counted once on
+  local NTFS drives (`src-tauri/src/scan/links.rs`). On other drives, network ones included,
+  every name counts; the Duplicates tab still detects hard links when it compares contents.
+  Names outside the scanned folder aren't known, so deleting a file that has one can free
+  less than Sift says. Scans made by 0.2.0 or earlier count every name until you rescan.
 - A few system folders deny even administrators (System Volume Information, for example);
   scans count them as unreadable.
 - Sift runs as administrator and its installer doesn't, so the installer can't close Sift

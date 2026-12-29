@@ -13,8 +13,12 @@
 //! Removal goes to the Recycle Bin unless permanent deletion is asked for. Afterwards the
 //! scan is updated in place: the removed rows go and every ancestor shrinks (size, counts
 //! and per-type bytes). Every outcome is written to the removal log.
+//!
+//! Removing one name of a hard-linked file frees nothing while another name remains, so the
+//! sizes reported here leave such files out, and the scan counts them at a remaining name.
+//! Names outside the scanned folder aren't known.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -73,7 +77,10 @@ pub struct PlannedItem {
     pub name: String,
     pub path: String,
     pub kind: EntryKind,
+    /// Bytes its removal frees, after the items before it in the plan.
     pub size: u64,
+    /// Bytes in it that stay on disk under another name (hard links).
+    pub kept_bytes: u64,
     pub file_count: u64,
     pub safety: Safety,
     pub verdict: Verdict,
@@ -325,7 +332,7 @@ fn judge(ctx: &Context, e: &EntryDto, path: &Path, safety: &Safety, deep: bool) 
     }
     if e.kind == EntryKind::File {
         let (modified, _, _) = timestamps(&md);
-        if md.len() != e.size || modified != e.modified_ms {
+        if md.len() != e.full_size() || modified != e.modified_ms {
             return blocked(CHANGED);
         }
     } else if deep {
@@ -333,7 +340,7 @@ fn judge(ctx: &Context, e: &EntryDto, path: &Path, safety: &Safety, deep: bool) 
         if w.unreadable {
             return blocked(UNREADABLE);
         }
-        if w.bytes != e.size || w.files != e.file_count || w.dirs != e.dir_count || w.newest_ms > ctx.changed_after_ms {
+        if w.bytes != e.full_size() || w.files != e.file_count || w.dirs != e.dir_count || w.newest_ms > ctx.changed_after_ms {
             return blocked(CHANGED);
         }
     }
@@ -389,7 +396,8 @@ fn candidates(conn: &Connection, entry_ids: &[i64], classify: &Classifier, deep:
             name: entry.name.clone(),
             path: path_str,
             kind: entry.kind,
-            size: entry.size,
+            size: entry.full_size(),
+            kept_bytes: 0,
             file_count,
             safety,
             verdict,
@@ -403,9 +411,39 @@ fn candidates(conn: &Connection, entry_ids: &[i64], classify: &Classifier, deep:
 /// What would happen to these entries. Quick: folders are only re-walked at removal time.
 pub fn plan(conn: &Connection, entry_ids: &[i64], classify: &Classifier) -> AppResult<RemovalPlan> {
     let (ctx, cands) = candidates(conn, entry_ids, classify, false)?;
-    let items: Vec<PlannedItem> = cands.into_iter().map(|c| c.item).collect();
+    let mut items: Vec<PlannedItem> = cands.into_iter().map(|c| c.item).collect();
+    // A hard-linked file is freed by the item that takes its last name.
+    let mut names_left: HashMap<i64, i64> = HashMap::new();
+    for item in items.iter_mut().filter(|i| matches!(i.verdict, Verdict::Ready | Verdict::Review)) {
+        for (group, names, bytes) in linked_files(conn, item.entry_id)? {
+            let left = match names_left.get(&group) {
+                Some(n) => *n,
+                None => conn.query_row("SELECT COUNT(*) FROM entries WHERE link_group = ?1", params![group], |r| r.get(0))?,
+            } - names;
+            names_left.insert(group, left);
+            // `size` starts as every name at full size: keep one if this frees it, else none.
+            let kept = if left > 0 { names } else { names - 1 };
+            item.size = item.size.saturating_sub(bytes * kept as u64);
+            if left > 0 {
+                item.kept_bytes += bytes;
+            }
+        }
+    }
     let bytes = items.iter().filter(|i| matches!(i.verdict, Verdict::Ready | Verdict::Review)).map(|i| i.size).sum();
     Ok(RemovalPlan { scan_id: ctx.scan_id, items, bytes })
+}
+
+/// Hard-linked files with names in this entry (itself or below): (group, names here, size).
+fn linked_files(conn: &Connection, id: i64) -> AppResult<Vec<(i64, i64, u64)>> {
+    let mut stmt = conn.prepare_cached(
+        "WITH RECURSIVE sub(id) AS (
+             SELECT ?1 UNION ALL SELECT c.id FROM entries c JOIN sub ON c.parent_id = sub.id
+         )
+         SELECT e.link_group, COUNT(*), MAX(e.size + e.linked_bytes) FROM sub JOIN entries e ON e.id = sub.id
+         WHERE e.link_group IS NOT NULL GROUP BY e.link_group",
+    )?;
+    let rows = stmt.query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? as u64)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 // ---------------------------------------------------------------------------
@@ -423,7 +461,9 @@ pub fn execute(
     let (ctx, cands) = candidates(conn, entry_ids, classify, true)?;
     let mode = remover.mode();
     let mut results = Vec::with_capacity(cands.len());
-    for c in cands {
+    for mut c in cands {
+        // Removing an earlier item can move a hard-linked file's size into this one.
+        c.entry = db::get_entry(conn, c.entry.id)?;
         let result = |outcome: Outcome, bytes_freed: u64, message: Option<String>| ItemResult {
             entry_id: c.entry.id,
             name: c.entry.name.clone(),
@@ -445,14 +485,15 @@ pub fn execute(
                 let is_dir = c.entry.kind == EntryKind::Directory;
                 let attempt = remover.remove(&c.path, is_dir);
                 if fs::symlink_metadata(&c.path).is_err() {
-                    forget(conn, &ctx, &c)?;
-                    result(Outcome::Removed, c.entry.size, None)
+                    let kept = forget(conn, &ctx, &c)?;
+                    let note = (kept > 0).then(|| "Some of its space is still used: other hard links to the same files remain.".into());
+                    result(Outcome::Removed, c.entry.size.saturating_sub(kept), note)
                 } else {
                     let error = attempt.err().unwrap_or_else(|| "It is still there.".into());
-                    let left = if is_dir { walk(&c.path).bytes } else { c.entry.size };
-                    if left < c.entry.size {
+                    let left = if is_dir { walk(&c.path).bytes } else { c.entry.full_size() };
+                    if left < c.entry.full_size() {
                         let msg = format!("Only partly removed ({error}). Rescan to update sizes.");
-                        result(Outcome::Partial, c.entry.size - left, Some(msg))
+                        result(Outcome::Partial, (c.entry.full_size() - left).min(c.entry.size), Some(msg))
                     } else {
                         result(Outcome::Failed, 0, Some(error))
                     }
@@ -467,7 +508,9 @@ pub fn execute(
 }
 
 /// Drop a removed entry and everything under it from the scan, and shrink its ancestors.
-fn forget(conn: &mut Connection, ctx: &Context, c: &Candidate) -> AppResult<()> {
+/// Hard-linked files that still have a name elsewhere are counted there from now on;
+/// returns their bytes, which removal didn't free.
+fn forget(conn: &mut Connection, ctx: &Context, c: &Candidate) -> AppResult<u64> {
     let e = &c.entry;
     let (files, dirs, cats): (u64, u64, [u64; CAT_SLOTS]) = match e.kind {
         EntryKind::Directory => (e.file_count, e.dir_count + 1, e.category_bytes),
@@ -480,6 +523,7 @@ fn forget(conn: &mut Connection, ctx: &Context, c: &Candidate) -> AppResult<()> 
         }
         EntryKind::Link => (0, 0, [0; CAT_SLOTS]),
     };
+    let linked = linked_files(conn, e.id)?;
     let tx: Transaction<'_> = conn.transaction()?;
     tx.execute(
         "WITH RECURSIVE sub(id) AS (
@@ -488,17 +532,17 @@ fn forget(conn: &mut Connection, ctx: &Context, c: &Candidate) -> AppResult<()> 
          DELETE FROM entries WHERE id IN (SELECT id FROM sub)",
         params![e.id],
     )?;
-    let cat_sets: String = CAT_COLUMNS.iter().enumerate().map(|(i, col)| format!(", {col} = MAX(0, {col} - ?{})", i + 5)).collect();
+    let cat_sets: String = CAT_COLUMNS.iter().enumerate().map(|(i, col)| format!(", {col} = MAX(0, {col} - ?{})", i + 6)).collect();
     let sql = format!(
         "UPDATE entries SET size = MAX(0, size - ?2), file_count = MAX(0, file_count - ?3),
-                            dir_count = MAX(0, dir_count - ?4){cat_sets}
+                            dir_count = MAX(0, dir_count - ?4), linked_bytes = MAX(0, linked_bytes - ?5){cat_sets}
          WHERE id = ?1"
     );
     {
         let mut stmt = tx.prepare(&sql)?;
         let k = cats.map(|b| b as i64);
         for a in &c.ancestors {
-            stmt.execute(params![a, e.size as i64, files as i64, dirs as i64, k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7], k[8]])?;
+            stmt.execute(params![a, e.size as i64, files as i64, dirs as i64, e.linked_bytes as i64, k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7], k[8]])?;
         }
     }
     if let Some(parent) = e.parent_id {
@@ -510,8 +554,35 @@ fn forget(conn: &mut Connection, ctx: &Context, c: &Candidate) -> AppResult<()> 
          WHERE id = ?1",
         params![ctx.scan_id, e.size as i64, files as i64, dirs as i64],
     )?;
+    let mut kept = 0;
+    for (group, _, _) in linked {
+        kept += count_elsewhere(&tx, ctx.scan_id, group)?;
+    }
     tx.commit()?;
-    Ok(())
+    Ok(kept)
+}
+
+/// If no remaining name of this hard-linked file counts its size, make one count it.
+/// Returns the bytes moved.
+fn count_elsewhere(tx: &Transaction<'_>, scan_id: i64, group: i64) -> AppResult<u64> {
+    let heir: Option<(i64, i64)> = tx
+        .prepare_cached("SELECT id, linked_bytes FROM entries WHERE link_group = ?1 ORDER BY linked_bytes, depth, id LIMIT 1")?
+        .query_row(params![group], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    // The counted name has no linked bytes, so it sorts first if it is still there.
+    let Some((id, bytes @ 1..)) = heir else { return Ok(0) };
+    let entry = db::get_entry(tx, id)?;
+    let cat = match Category::for_extension(entry.extension.as_deref()).bytes_slot() {
+        Some(slot) => format!(", {col} = {col} + ?2", col = CAT_COLUMNS[slot]),
+        None => String::new(),
+    };
+    let mut folder = tx.prepare_cached(&format!("UPDATE entries SET size = size + ?2, linked_bytes = linked_bytes - ?2{cat} WHERE id = ?1"))?;
+    tx.execute("UPDATE entries SET size = linked_bytes, linked_bytes = 0 WHERE id = ?1", params![id])?;
+    for crumb in db::ancestors(tx, id)?.iter().filter(|c| c.id != id) {
+        folder.execute(params![crumb.id, bytes])?;
+    }
+    tx.execute("UPDATE scans SET total_size = total_size + ?2 WHERE id = ?1", params![scan_id, bytes])?;
+    Ok(bytes as u64)
 }
 
 fn log(conn: &Connection, ctx: &Context, c: &Candidate, mode: RemovalMode, r: &ItemResult) -> AppResult<()> {

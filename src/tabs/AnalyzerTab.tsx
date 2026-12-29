@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, errorMessage } from "../lib/api";
 import { breakdown, BYTES_ORDER, CATEGORY_LABELS, CATEGORY_VARS, SAFETY_LABELS, SAFETY_VARS } from "../lib/categories";
-import { formatBytes, formatCount, formatDate, formatDuration, joinPath, percent } from "../lib/format";
+import { formatBytes, formatSize, formatCount, formatDate, formatDuration, joinPath, percent } from "../lib/format";
 import { iconForEntry } from "../lib/icons";
 import { openContextMenu, setState, startScan, stopScan, updateSettings, useApp, setSelection } from "../lib/store";
 import type { Category, Crumb, Entry, Hit, SortKey, TreeNode } from "../lib/types";
@@ -334,7 +334,7 @@ export function AnalyzerTab() {
         },
         tip: (r) => (r.type === "entry" ? r.node.path : undefined),
       },
-      { key: "size", title: "Size", width: 90, align: "right", render: (r) => (r.type === "entry" ? formatBytes(r.node.entry.size) : null) },
+      { key: "size", title: "Size", width: 90, align: "right", render: (r) => (r.type === "entry" ? formatSize(r.node.entry) : null) },
       {
         key: "percent",
         title: "% of parent",
@@ -374,7 +374,7 @@ export function AnalyzerTab() {
         </>
       ),
     },
-    { key: "size", title: "Size", width: 90, align: "right", render: (h) => formatBytes(h.entry.size) },
+    { key: "size", title: "Size", width: 90, align: "right", render: (h) => formatSize(h.entry) },
     { key: "folder", title: "Folder", width: 320, render: (h) => <span className="truncate">{h.path.slice(0, h.path.lastIndexOf("\\"))}</span>, tip: (h) => h.path },
     { key: "modified", title: "Date modified", width: 140, render: (h) => formatDate(h.entry.modifiedMs) },
     { key: "safety", title: "Safety", width: 110, render: (h) => (h.entry.safety ? <SafetyIndicator level={h.entry.safety.level} reason={h.entry.safety.reason} /> : null) },
@@ -549,7 +549,7 @@ export function AnalyzerTab() {
         <div>{formatBytes(scan.totalSize)} scanned on {formatDate(scan.finishedAtMs)}</div>
         {selected && (
           <div className="min-w-0 flex-1">
-            {selected.entry.name}: {formatBytes(selected.entry.size)}
+            {selected.entry.name}: {formatSize(selected.entry)}
           </div>
         )}
       </TabStatus>

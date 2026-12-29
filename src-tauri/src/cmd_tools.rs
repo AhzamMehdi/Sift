@@ -155,7 +155,7 @@ pub async fn verify_duplicates(
             if e.kind != EntryKind::File {
                 return Err(AppError::InvalidInput(format!("{} is not a file.", e.name)));
             }
-            cands.push(Candidate { entry_id: id, path: resolver.path(id)?, size: e.size, attributes: e.attributes });
+            cands.push(Candidate { entry_id: id, path: resolver.path(id)?, size: e.full_size(), attributes: e.attributes });
         }
         let mut last_sent = std::time::Instant::now();
         Ok(dupes::verify(cands, &cancel, |done, total| {

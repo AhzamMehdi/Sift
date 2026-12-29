@@ -829,6 +829,9 @@ function PlannedList({ items }: { items: PlannedItem[] }) {
                   {i.verdict === "gone" ? "Already gone from disk. It will be cleared from the scan." : `Won't be removed: ${i.reason}`}
                 </div>
               )}
+              {i.keptBytes > 0 && (
+                <div style={{ color: "var(--text-2)" }}>{formatBytes(i.keptBytes)} stays on disk: the same files have other names (hard links).</div>
+              )}
             </div>
             <div className="num shrink-0 text-right" style={{ width: 70 }}>
               {formatBytes(i.size)}

@@ -3,12 +3,13 @@
 //! - Worker threads pull directories from a shared LIFO stack (depth-first keeps the
 //!   pending set small). Directory enumeration is blocking I/O, so OS threads are used
 //!   rather than async tasks.
-//! - On Windows, `DirEntry::metadata()` is served from the directory listing itself
-//!   (FindFirstFileExW data); no file is opened and no content is read.
+//! - Names, sizes and dates come from the directory listing itself (`listing.rs`); no file
+//!   is opened and no content is read.
 //! - Name-surrogate reparse points (symbolic links, junctions, volume mount points) are
 //!   recorded as `Link` and never followed, which rules out cycles and double counting.
 //! - Records stream to the database writer through a bounded channel (back-pressure keeps
-//!   memory flat). Only directory nodes are kept in memory, as atomic size accumulators.
+//!   memory flat). Kept in memory: directory nodes, as atomic size accumulators, and each
+//!   file's ID where the drive has them, to count hard-linked files once (`links.rs`).
 
 use std::fs;
 use std::path::PathBuf;
@@ -19,13 +20,19 @@ use std::sync::{Arc, Condvar, Mutex};
 use crate::categories::{Category, extension_of};
 use crate::db::{CAT_SLOTS, DirTotal, WriteMsg};
 use crate::model::*;
+use super::links::FileRef;
+use super::listing::{self, Lister};
 
 /// In-memory accumulator for one directory.
 pub struct DirNode {
     pub id: i64,
+    /// The folder's own name; for the scan root, its full path.
+    pub name: Box<str>,
     pub parent: Option<Arc<DirNode>>,
     /// Sum of all descendant file sizes discovered so far.
     pub size: AtomicU64,
+    /// Descendant bytes counted at another name of the same file (see `links.rs`).
+    pub linked: AtomicU64,
     /// Descendant bytes per file category, in `Category::FILE_CATEGORIES` order.
     pub cats: [AtomicU64; CAT_SLOTS],
     pub files: AtomicU64,
@@ -36,11 +43,13 @@ pub struct DirNode {
 }
 
 impl DirNode {
-    fn new(id: i64, parent: Option<Arc<DirNode>>) -> Arc<Self> {
+    fn new(id: i64, name: &str, parent: Option<Arc<DirNode>>) -> Arc<Self> {
         Arc::new(DirNode {
             id,
+            name: name.into(),
             parent,
             size: AtomicU64::new(0),
+            linked: AtomicU64::new(0),
             cats: Default::default(),
             files: AtomicU64::new(0),
             dirs: AtomicU64::new(0),
@@ -70,6 +79,7 @@ impl DirNode {
         DirTotal {
             id: self.id,
             size: self.size.load(Ordering::Relaxed),
+            linked_bytes: self.linked.load(Ordering::Relaxed),
             cats: std::array::from_fn(|i| self.cats[i].load(Ordering::Relaxed)),
             file_count: self.files.load(Ordering::Relaxed),
             dir_count: self.dirs.load(Ordering::Relaxed),
@@ -174,6 +184,8 @@ pub struct WalkOutcome {
     pub cancelled: bool,
     /// Every directory node created during the walk.
     pub dirs: Vec<Arc<DirNode>>,
+    /// Every non-empty file whose ID is known.
+    pub files: Vec<FileRef>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -225,7 +237,7 @@ pub fn walk(root: PathBuf, ctx: Arc<WalkContext>, threads: usize, sink: SyncSend
 
     let (modified_ms, created_ms, attributes) = timestamps(&md);
     let root_id = ctx.next_id.fetch_add(1, Ordering::Relaxed);
-    let root_node = DirNode::new(root_id, None);
+    let root_node = DirNode::new(root_id, &root_display, None);
     sink.send(WriteMsg::Entries(vec![EntryRecord {
         id: root_id,
         parent_id: None,
@@ -245,6 +257,7 @@ pub fn walk(root: PathBuf, ctx: Arc<WalkContext>, threads: usize, sink: SyncSend
     let queue = Arc::new(WorkQueue { state: Mutex::new(QueueState::default()), cv: Condvar::new() });
     queue.push(Job { node: root_node.clone(), path: root.clone(), depth: 0 });
 
+    let with_ids = listing::has_file_ids(&root);
     let writer_gone = Arc::new(AtomicBool::new(false));
     let mut handles = Vec::with_capacity(threads);
     for i in 0..threads.max(1) {
@@ -254,15 +267,19 @@ pub fn walk(root: PathBuf, ctx: Arc<WalkContext>, threads: usize, sink: SyncSend
         let writer_gone = writer_gone.clone();
         let handle = std::thread::Builder::new()
             .name(format!("sift-scan-{i}"))
-            .spawn(move || worker(queue, ctx, sink, writer_gone))
+            .spawn(move || worker(queue, ctx, sink, writer_gone, with_ids))
             .expect("failed to spawn scan worker thread");
         handles.push(handle);
     }
 
     let mut dirs = vec![root_node.clone()];
+    let mut files = Vec::new();
     for h in handles {
         match h.join() {
-            Ok(local) => dirs.extend(local),
+            Ok(local) => {
+                dirs.extend(local.dirs);
+                files.extend(local.files);
+            }
             Err(_) => {
                 tracing::error!("scan worker panicked");
                 ctx.counters.errors.fetch_add(1, Ordering::Relaxed);
@@ -277,7 +294,14 @@ pub fn walk(root: PathBuf, ctx: Arc<WalkContext>, threads: usize, sink: SyncSend
         return Err(WalkError::WriterGone);
     }
     let cancelled = ctx.cancel.load(Ordering::Relaxed);
-    Ok(WalkOutcome { root: root_node, cancelled, dirs })
+    Ok(WalkOutcome { root: root_node, cancelled, dirs, files })
+}
+
+/// What one worker thread found.
+#[derive(Default)]
+struct Found {
+    dirs: Vec<Arc<DirNode>>,
+    files: Vec<FileRef>,
 }
 
 fn worker(
@@ -285,8 +309,10 @@ fn worker(
     ctx: Arc<WalkContext>,
     sink: SyncSender<WriteMsg>,
     writer_gone: Arc<AtomicBool>,
-) -> Vec<Arc<DirNode>> {
-    let mut local_dirs: Vec<Arc<DirNode>> = Vec::new();
+    with_ids: bool,
+) -> Found {
+    let mut found = Found::default();
+    let mut lister = Lister::new(with_ids);
     let mut batch: Vec<EntryRecord> = Vec::with_capacity(ctx.batch_size);
 
     let flush = |batch: &mut Vec<EntryRecord>| -> bool {
@@ -298,7 +324,7 @@ fn worker(
     };
 
     while let Some(job) = queue.pop(&ctx.cancel) {
-        process_dir(&job, &ctx, &queue, &mut batch, &mut local_dirs);
+        process_dir(&job, &ctx, &queue, &mut lister, &mut batch, &mut found);
         if batch.len() >= ctx.batch_size && !flush(&mut batch) {
             writer_gone.store(true, Ordering::Relaxed);
             ctx.cancel.store(true, Ordering::Relaxed);
@@ -312,23 +338,24 @@ fn worker(
     if !flush(&mut batch) {
         writer_gone.store(true, Ordering::Relaxed);
     }
-    local_dirs
+    found
 }
 
 fn process_dir(
     job: &Job,
     ctx: &WalkContext,
     queue: &WorkQueue,
+    lister: &mut Lister,
     batch: &mut Vec<EntryRecord>,
-    local_dirs: &mut Vec<Arc<DirNode>>,
+    found: &mut Found,
 ) {
     if let Ok(mut cur) = ctx.counters.current_path.try_lock() {
         cur.clear();
         cur.push_str(&job.path.to_string_lossy());
     }
 
-    let read_dir = match fs::read_dir(&job.path) {
-        Ok(rd) => rd,
+    let (items, unreadable) = match lister.list(&job.path) {
+        Ok(x) => x,
         Err(e) => {
             tracing::debug!(path = %job.path.display(), error = %e, "cannot read directory");
             *job.node.access.lock().unwrap_or_else(|e| e.into_inner()) = access_of(&e);
@@ -337,6 +364,7 @@ fn process_dir(
             return;
         }
     };
+    ctx.counters.errors.fetch_add(unreadable, Ordering::Relaxed);
 
     let is_root = job.node.parent.is_none();
     let mut local_bytes = 0u64;
@@ -345,31 +373,13 @@ fn process_dir(
     let mut local_dirs_count = 0u64;
     let mut children = 0u64;
 
-    for item in read_dir {
-        let entry = match item {
-            Ok(e) => e,
-            Err(e) => {
-                tracing::debug!(path = %job.path.display(), error = %e, "directory entry error");
-                ctx.counters.errors.fetch_add(1, Ordering::Relaxed);
-                continue;
-            }
-        };
-        let md = match entry.metadata() {
-            Ok(m) => m,
-            Err(e) => {
-                tracing::debug!(path = %entry.path().display(), error = %e, "metadata error");
-                ctx.counters.errors.fetch_add(1, Ordering::Relaxed);
-                continue;
-            }
-        };
+    for item in items {
         children += 1;
-        let os_name = entry.file_name();
-        let name = os_name.to_string_lossy().into_owned();
-        let (modified_ms, created_ms, attributes) = timestamps(&md);
-        let ft = md.file_type();
+        let name = item.name.to_string_lossy().into_owned();
+        let (modified_ms, created_ms, attributes) = (item.modified_ms, item.created_ms, item.attributes);
         let id = ctx.next_id.fetch_add(1, Ordering::Relaxed);
 
-        if ft.is_symlink() {
+        if item.kind == EntryKind::Link {
             // Symlink / junction / mount point: record, never follow.
             batch.push(EntryRecord {
                 id,
@@ -384,8 +394,8 @@ fn process_dir(
                 scan_state: ScanState::NotFollowed,
                 depth: job.depth + 1,
             });
-        } else if ft.is_dir() {
-            let child = DirNode::new(id, Some(job.node.clone()));
+        } else if item.kind == EntryKind::Directory {
+            let child = DirNode::new(id, &name, Some(job.node.clone()));
             if is_root {
                 ctx.top_level.dirs.lock().unwrap_or_else(|e| e.into_inner()).push((name.clone(), child.clone()));
             }
@@ -404,15 +414,19 @@ fn process_dir(
                 depth: job.depth + 1,
             });
             local_dirs_count += 1;
-            local_dirs.push(child.clone());
-            queue.push(Job { node: child, path: job.path.join(&os_name), depth: job.depth + 1 });
+            found.dirs.push(child.clone());
+            queue.push(Job { node: child, path: job.path.join(&item.name), depth: job.depth + 1 });
         } else {
-            let size = md.len();
+            let size = item.size;
             local_bytes += size;
             local_files += 1;
             let extension = extension_of(&name);
-            if let Some(slot) = Category::for_extension(extension.as_deref()).bytes_slot() {
+            let slot = Category::for_extension(extension.as_deref()).bytes_slot();
+            if let Some(slot) = slot {
                 local_cats[slot] += size;
+            }
+            if let (Some(file_id), 1..) = (item.file_id, size) {
+                found.files.push(FileRef { file_id, entry_id: id, dir_id: job.node.id, size, slot: slot.map(|s| s as u8) });
             }
             batch.push(EntryRecord {
                 id,

@@ -399,3 +399,76 @@ fn real_directory_scan() {
         .unwrap();
     assert_eq!(mismatches, 0, "folder sizes must equal the sum of their children");
 }
+
+/// root/app/tool.exe, root/Windows/WinSxS/x/tool.exe and root/z/deep/copy.exe are one file.
+#[cfg(windows)]
+#[test]
+fn hard_linked_files_count_once_at_a_predictable_name() {
+    let env = env();
+    let store = env.root.join("Windows").join("WinSxS");
+    let deep = env.root.join("z").join("deep");
+    for d in [store.join("x"), deep.clone(), env.root.join("app")] {
+        fs::create_dir_all(d).unwrap();
+    }
+    // Written in the store first, as Windows does; the name in `app` must still be the one
+    // that counts. `own.dll` is only in the store.
+    write(&store.join("x").join("tool.exe"), 1_000);
+    write(&store.join("x").join("own.dll"), 50);
+    write(&deep.join("same-size.exe"), 1_000);
+    fs::hard_link(store.join("x").join("tool.exe"), env.root.join("app").join("tool.exe")).unwrap();
+    fs::hard_link(store.join("x").join("tool.exe"), deep.join("copy.bin")).unwrap();
+    if !listing::has_file_ids(&env.root) {
+        return; // The temporary folder isn't on NTFS.
+    }
+
+    for threads in [1, 8, 8, 8] {
+        let s = scan_with(&env, false, threads);
+        assert_eq!((s.total_size, s.file_count), (2_050, 5));
+        let conn = db::open(&env.db).unwrap();
+        let root_id = s.root_entry_id.unwrap();
+        let root = db::get_entry(&conn, root_id).unwrap();
+        assert_eq!((root.size, root.linked_bytes), (2_050, 2_000));
+        // Executables: tool.exe and same-size.exe, and own.dll. copy.bin (data) adds nothing.
+        assert_eq!(root.category_bytes, [0, 0, 0, 0, 0, 2_050, 0, 0, 0]);
+
+        let app = child(&conn, root_id, "app");
+        let counted = child(&conn, app.id, "tool.exe");
+        assert_eq!((app.size, app.linked_bytes, counted.size, counted.linked_bytes), (1_000, 0, 1_000, 0));
+        assert_eq!(counted.link_group, Some(counted.id));
+
+        let windows = child(&conn, root_id, "Windows");
+        assert_eq!((windows.size, windows.linked_bytes), (50, 1_000));
+        let z = child(&conn, root_id, "z");
+        assert_eq!((z.size, z.linked_bytes), (1_000, 1_000));
+        let deep = child(&conn, z.id, "deep");
+        let extra = child(&conn, deep.id, "copy.bin");
+        assert_eq!((extra.size, extra.linked_bytes, extra.link_group), (0, 1_000, Some(counted.id)));
+        assert_eq!(child(&conn, deep.id, "same-size.exe").link_group, None, "same size, different file");
+
+        let names = db::other_names(&conn, &extra, 20).unwrap();
+        assert_eq!(names.len(), 2);
+        assert!(names[0].path.ends_with(r"app\tool.exe"), "{}", names[0].path);
+        assert!(db::other_names(&conn, &root, 20).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn a_database_from_before_hard_links_is_upgraded_in_place() {
+    let env = env();
+    write(&env.root.join("a.txt"), 100);
+    let s = scan(&env);
+    let conn = db::open(&env.db).unwrap();
+    conn.execute_batch(
+        "DROP INDEX idx_entries_link_group;
+         ALTER TABLE entries DROP COLUMN link_group;
+         ALTER TABLE entries DROP COLUMN linked_bytes;",
+    )
+    .unwrap();
+    drop(conn);
+    db::init(&env.db).unwrap();
+    db::init(&env.db).unwrap();
+    let conn = db::open(&env.db).unwrap();
+    let root = db::get_entry(&conn, s.root_entry_id.unwrap()).unwrap();
+    assert_eq!((root.size, root.linked_bytes, root.link_group), (100, 0, None));
+    assert_eq!(scan(&env).total_size, 100);
+}

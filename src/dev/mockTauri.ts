@@ -18,7 +18,7 @@ function file(name: string, size: number, category: Category, ext: string | null
   entries.set(id, {
     id, parentId: null, name, kind: "file", extension: ext, category, size, fileCount: 0, dirCount: 0, childCount: 0,
     modifiedMs: now - Math.floor(Math.random() * 400) * day, createdMs: now - 500 * day, attributes: 0, hidden: false,
-    system: false, readOnly: false, scanState: "scanned", access: "ok", categoryBytes: [], safety: null, children: [],
+    system: false, readOnly: false, scanState: "scanned", access: "ok", categoryBytes: [], linkedBytes: 0, linkGroup: null, safety: null, children: [],
   });
   return id;
 }
@@ -26,11 +26,12 @@ function file(name: string, size: number, category: Category, ext: string | null
 function dir(name: string, kids: number[]): number {
   const id = nextId++;
   const cb = BYTES_ORDER.map(() => 0);
-  let size = 0, files = 0, dirs = 0;
+  let size = 0, linked = 0, files = 0, dirs = 0;
   for (const k of kids) {
     const e = entries.get(k)!;
     e.parentId = id;
     size += e.size;
+    linked += e.linkedBytes;
     if (e.kind === "file") {
       files++;
       const i = BYTES_ORDER.indexOf(e.category);
@@ -44,13 +45,23 @@ function dir(name: string, kids: number[]): number {
   entries.set(id, {
     id, parentId: null, name, kind: "directory", extension: null, category: "folder", size, fileCount: files, dirCount: dirs,
     childCount: kids.length, modifiedMs: now - 3 * day, createdMs: now - 600 * day, attributes: 16, hidden: false, system: false,
-    readOnly: false, scanState: "scanned", access: "ok", categoryBytes: cb, safety: null, children: kids,
+    readOnly: false, scanState: "scanned", access: "ok", categoryBytes: cb, linkedBytes: linked, linkGroup: null, safety: null, children: kids,
   });
   return id;
 }
 
 const many = (prefix: string, n: number, size: number, cat: Category, ext: string) =>
   Array.from({ length: n }, (_, i) => file(`${prefix}${i + 1}.${ext}`, Math.round(size * (0.4 + Math.random())), cat, ext));
+
+// Hard links: these System32 files also have a name in WinSxS, which counts as 0.
+const sys = many("sys-", 50, 30 * MB, "system", "dll");
+const linkNames = sys.slice(0, 12).map((id) => {
+  const e = entries.get(id)!;
+  const link = file(e.name, 0, "system", "dll");
+  Object.assign(entries.get(link)!, { linkedBytes: e.size, linkGroup: id });
+  e.linkGroup = id;
+  return link;
+});
 
 const root = dir("C:\\", [
   dir("Users", [
@@ -63,7 +74,7 @@ const root = dir("C:\\", [
     ]),
   ]),
   dir("Program Files", [dir("Steam", many("game-data-", 8, 3.5 * GB, "data", "pak")), dir("Adobe", many("lib-", 20, 90 * MB, "executable", "dll"))]),
-  dir("Windows", [dir("System32", many("sys-", 50, 30 * MB, "system", "dll")), dir("WinSxS", many("pkg-", 40, 60 * MB, "system", "dll"))]),
+  dir("Windows", [dir("System32", sys), dir("WinSxS", [...many("pkg-", 40, 60 * MB, "system", "dll"), dir("backup", linkNames)])]),
   file("pagefile.sys", 12 * GB, "system", "sys"),
   file("hiberfil.sys", 6.4 * GB, "system", "sys"),
 ]);
@@ -259,7 +270,7 @@ const handlers: Record<string, (a: any) => unknown> = {
   get_entry_details: (a) => {
     const ancestors = [];
     for (let p = entries.get(a.entryId)!.parentId; p != null; p = entries.get(p)!.parentId) ancestors.unshift({ id: p, name: entries.get(p)!.name });
-    return { entry: plain(a.entryId), path: pathOf(a.entryId), parentPath: null, ancestors, live: { exists: true, size: entries.get(a.entryId)!.size, allocatedSize: null, modifiedMs: null, changedSinceScan: false } };
+    return { entry: plain(a.entryId), path: pathOf(a.entryId), parentPath: null, ancestors, live: { exists: true, size: entries.get(a.entryId)!.size, allocatedSize: null, modifiedMs: null, changedSinceScan: false }, otherNames: [...entries.values()].filter((x) => x.linkGroup != null && x.linkGroup === entries.get(a.entryId)!.linkGroup && x.id !== a.entryId).map((x) => ({ entryId: x.id, path: pathOf(x.id) })) };
   },
   search_entries: () => ({ hits: [], truncated: false }),
   get_icons: (a) => a.requests.map(() => null),

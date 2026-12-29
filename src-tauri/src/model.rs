@@ -141,11 +141,21 @@ pub struct EntryDto {
     /// (video, audio, image, document, archive, executable, code, data, system). The rest
     /// of `size` is "other". Zero for files and for scans made before schema v3.
     pub category_bytes: [u64; 9],
+    /// Hard links (scan/links.rs): bytes left out of `size` because the same file is counted
+    /// at another of its names. Folders: the sum below them.
+    pub linked_bytes: u64,
+    /// Set on every name of a file that had several when scanned; the same for each.
+    pub link_group: Option<i64>,
     /// Rule-based safety guidance; filled in once the entry's full path is known.
     pub safety: Option<crate::safety::Safety>,
 }
 
 impl EntryDto {
+    /// What the disk reports for this item: every name of a hard-linked file at full size.
+    pub fn full_size(&self) -> u64 {
+        self.size + self.linked_bytes
+    }
+
     /// Attach safety guidance computed from the entry's absolute path.
     pub fn with_path(mut self, path: &std::path::Path) -> Self {
         self.safety = Some(crate::safety::classify(&path.to_string_lossy(), self.kind, self.attributes));
@@ -288,6 +298,15 @@ pub struct EntryDetails {
     pub parent_path: Option<String>,
     pub ancestors: Vec<Crumb>,
     pub live: LiveInfo,
+    /// Other names of this file in the scan, the counted one first (at most 20).
+    pub other_names: Vec<LinkName>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkName {
+    pub entry_id: i64,
+    pub path: String,
 }
 
 #[derive(Debug, Clone, Serialize)]

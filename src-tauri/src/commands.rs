@@ -254,6 +254,7 @@ pub async fn get_entry_details(state: State<'_, AppState>, entry_id: i64) -> App
         let path = db::path_from_crumbs(&ancestors);
         let parent_path = (ancestors.len() > 1).then(|| db::path_from_crumbs(&ancestors[..ancestors.len() - 1]));
         let live = live_info(&path, &entry);
+        let other_names = db::other_names(&conn, &entry, 20)?;
         let entry = entry.with_path(&path);
         Ok(EntryDetails {
             entry,
@@ -261,6 +262,7 @@ pub async fn get_entry_details(state: State<'_, AppState>, entry_id: i64) -> App
             parent_path: parent_path.map(|p| p.to_string_lossy().into_owned()),
             ancestors,
             live,
+            other_names,
         })
     })
     .await
@@ -286,7 +288,7 @@ fn live_info(path: &Path, entry: &EntryDto) -> LiveInfo {
             let size = is_file.then(|| md.len());
             let allocated_size = if is_file { platform::allocated_size(path) } else { None };
             let changed_since_scan = match entry.kind {
-                EntryKind::File => size != Some(entry.size) || modified_ms != entry.modified_ms,
+                EntryKind::File => size != Some(entry.full_size()) || modified_ms != entry.modified_ms,
                 _ => modified_ms != entry.modified_ms,
             };
             LiveInfo { exists: true, size, allocated_size, modified_ms, changed_since_scan }

@@ -140,6 +140,7 @@ export function EntryDetailsPane({ entryId, scanId, inAnalyzer = false }: { entr
   if (error) return <div className="p-3">{error}</div>;
   if (!d || d.entry.id !== entryId) return <div className="p-3" style={{ color: "var(--text-3)" }}>Loading…</div>;
   const e = d.entry;
+  const fileSize = e.kind === "file" ? e.size + e.linkedBytes : e.size;
 
   return (
     <div className="flex h-full flex-col overflow-y-auto p-3">
@@ -184,8 +185,21 @@ export function EntryDetailsPane({ entryId, scanId, inAnalyzer = false }: { entr
           <span className="break-all">{d.parentPath ?? d.path}</span>
         </PropRow>
         <PropRow label="Size">
-          {formatBytes(e.size)} <span style={{ color: "var(--text-2)" }}>({e.size.toLocaleString()} bytes)</span>
+          {formatBytes(fileSize)} <span style={{ color: "var(--text-2)" }}>({fileSize.toLocaleString()} bytes)</span>
         </PropRow>
+        {e.kind === "directory" && e.linkedBytes > 0 && (
+          <PropRow label="Hard links">{formatBytes(e.linkedBytes)} more in files already counted under another name</PropRow>
+        )}
+        {d.otherNames.length > 0 && (
+          <PropRow label="Hard links">
+            {e.linkedBytes > 0 ? "The same file is counted at:" : "Counted here. The same file is also at:"}
+            {d.otherNames.map((n) => (
+              <div key={n.entryId} className="break-all" style={{ color: "var(--text-2)" }}>
+                {n.path}
+              </div>
+            ))}
+          </PropRow>
+        )}
         {e.kind === "file" && (
           <PropRow label="Size on disk">{d.live.allocatedSize != null ? formatBytes(d.live.allocatedSize) : "Unavailable"}</PropRow>
         )}

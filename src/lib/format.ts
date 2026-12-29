@@ -21,6 +21,11 @@ export function formatBytes(bytes: number | null | undefined, digits = 1): strin
   return `${v.toLocaleString(undefined, { maximumFractionDigits: v >= 100 ? 0 : digits, minimumFractionDigits: v >= 100 ? 0 : digits })} ${units[i]}`;
 }
 
+/** An entry's size, or "Hard link" for a file name whose size is counted at another name. */
+export function formatSize(e: { kind: string; size: number; linkedBytes: number }): string {
+  return e.kind === "file" && e.linkedBytes > 0 ? "Hard link" : formatBytes(e.size);
+}
+
 export function formatCount(n: number | null | undefined): string {
   return n == null ? "" : n.toLocaleString();
 }

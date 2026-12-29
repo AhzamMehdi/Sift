@@ -52,6 +52,11 @@ export interface Entry {
   /** Folders: bytes beneath them per file type, in BYTES_ORDER (lib/categories.ts); the
    *  rest of `size` is "other". Zero for files and for scans made before this existed. */
   categoryBytes: number[];
+  /** Hard links: bytes left out of `size` because the same file is counted at another of
+   *  its names. Folders: the sum below them. */
+  linkedBytes: number;
+  /** Set on every name of a file that has several; the same for each. */
+  linkGroup: number | null;
   safety: Safety | null;
 }
 
@@ -131,6 +136,8 @@ export interface EntryDetails {
   parentPath: string | null;
   ancestors: Crumb[];
   live: LiveInfo;
+  /** Other names of this file in the scan, the counted one first (at most 20). */
+  otherNames: { entryId: number; path: string }[];
 }
 
 export interface Hit {
@@ -437,7 +444,10 @@ export interface PlannedItem {
   name: string;
   path: string;
   kind: EntryKind;
+  /** Bytes its removal frees. */
   size: number;
+  /** Bytes in it that stay on disk under another name (hard links). */
+  keptBytes: number;
   fileCount: number;
   safety: Safety;
   verdict: Verdict;

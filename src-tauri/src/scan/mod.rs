@@ -3,6 +3,8 @@
 //!
 //! This module is independent of Tauri so it can be exercised directly from tests.
 
+pub mod links;
+pub mod listing;
 pub mod walker;
 
 use std::path::{Path, PathBuf};
@@ -137,7 +139,7 @@ where
             .map_err(|e| AppError::Internal(format!("cannot start progress thread: {e}")))?
     };
 
-    let walk_result = walker::walk(prepared.root.clone(), ctx.clone(), opts.threads, tx.clone());
+    let mut walk_result = walker::walk(prepared.root.clone(), ctx.clone(), opts.threads, tx.clone());
 
     *phase.lock().unwrap() = ScanPhase::Finalizing;
     on_progress(snapshot(scan_id, &prepared.root_display, &ctx, ScanPhase::Finalizing, started));
@@ -146,8 +148,16 @@ where
     let mut root_entry_id = None;
     let mut cancelled = false;
     let mut walk_error: Option<String> = None;
-    match &walk_result {
+    match &mut walk_result {
         Ok(outcome) => {
+            // Before the totals: files with several names must count once.
+            let rows = links::settle(&mut outcome.dirs, std::mem::take(&mut outcome.files));
+            ctx.counters.bytes.fetch_sub(rows.iter().map(|r| r.linked_bytes).sum(), Ordering::Relaxed);
+            for chunk in rows.chunks(20_000) {
+                if tx.send(WriteMsg::Links(chunk.to_vec())).is_err() {
+                    break;
+                }
+            }
             root_entry_id = Some(outcome.root.id);
             cancelled = outcome.cancelled;
             for chunk in outcome.dirs.chunks(20_000) {

@@ -354,7 +354,7 @@ export const Treemap = memo(function Treemap(props: TreemapProps) {
       <div ref={tipRef} className="tooltip" style={{ display: "none" }} />
       {nodes.length === 0 && size.w > 0 && (
         <div className="absolute inset-0 flex items-center justify-center" style={{ color: "var(--text-2)" }}>
-          {tree.entry.size === 0 ? "This folder holds no data." : ""}
+          {tree.entry.size > 0 ? "" : tree.entry.linkedBytes > 0 ? "Everything here is a hard link to a file counted in another folder." : "This folder holds no data."}
         </div>
       )}
     </div>
