@@ -51,7 +51,7 @@ A traditional Windows desktop layout, following Microsoft's Win32 guidelines (Se
 23px controls, 22px list rows, 11px dialog margins), styled like current Windows 11 apps:
 
 - Native title bar that follows the Windows theme, a **menu bar** with access keys (Alt),
-  a per-tab **toolbar**, **Task Manager-style tabs** and a paned **status bar**.
+  a per-tab **toolbar**, **tabs with sub tabs** and a paned **status bar**.
 - Details-view list views like File Explorer: sortable and resizable columns, keyboard
   navigation, right-click menus, virtualised rows, real Windows file/app/drive icons and
   type names.
@@ -78,19 +78,23 @@ A traditional Windows desktop layout, following Microsoft's Win32 guidelines (Se
 
 ### Tabs
 
+Six tabs. Disk, Startup and System have sub tabs in a second row, and each remembers the
+one used last (`GROUPS` and `subTabs` in `src/lib/store.ts`). Ctrl+1 to Ctrl+6 pick a tab,
+Ctrl+Page Down and Ctrl+Page Up a sub tab.
+
 | Tab | What it shows | Data source |
 | --- | --- | --- |
-| Drives | Capacity, free space, apps and junk at a glance | Win32 volume APIs |
-| Disk Analyzer | Tree list over a treemap, address bar, details pane, search | Scan database |
+| Disk > Drives | Capacity, free space, apps and junk at a glance | Win32 volume APIs |
+| Disk > Disk Analyzer | Tree list over a treemap, address bar, details pane, search | Scan database |
+| Disk > Large Files | Largest files by size and type | Scan database |
+| Disk > Duplicates | Same-size candidates, verified byte for byte on request | Scan database + read-only file comparison |
+| Disk > Empty Folders | Topmost folders with no files or links anywhere inside | Scan database |
+| Disk > Insights | Space by type, by age, top extensions, where data lives | Scan database |
 | Junk Cleaner | Temp files, Windows/browser/app caches, thumbnails, logs, Recycle Bin; Clean deletes them | Walk of known locations, `SHQueryRecycleBin`, `SHEmptyRecycleBin` |
 | Installed Apps | Desktop and Microsoft Store apps: name, publisher, source, install date, size, version, safety; Uninstall | Uninstall registry keys (+ measured folder size from scans); Windows' package manager for Store and other packaged apps |
-| Startup | Show: startup apps with the enabled state Task Manager uses; scheduled tasks; services. Enable/Disable, or Automatic/Manual for services | Run keys, Startup folders, `StartupApproved`; Task Scheduler (COM); Service Control Manager |
+| Startup | Sub tabs: startup apps with the enabled state Task Manager uses; scheduled tasks; services. Enable/Disable, or Automatic/Manual for services | Run keys, Startup folders, `StartupApproved`; Task Scheduler (COM); Service Control Manager |
 | Tweaks | Windows settings in groups (File Explorer, taskbar, privacy and more): on, off or partly on; tick to change, then Apply | Registry values the Settings app and Group Policy use |
-| System | Show: power plans; DNS servers per network adapter; when Windows installs updates; Windows features; repairs; Windows' own settings windows and tools | Power management API; IP Helper API; WMI and DISM; sfc, DISM, netsh and ipconfig; a fixed list of Windows programs |
-| Large Files | Largest files by size and type | Scan database |
-| Duplicates | Same-size candidates, verified byte for byte on request | Scan database + read-only file comparison |
-| Empty Folders | Topmost folders with no files or links anywhere inside | Scan database |
-| Insights | Space by type, by age, top extensions, where data lives | Scan database |
+| System | Sub tabs: power plans; DNS servers per network adapter; when Windows installs updates; Windows features; repairs; Windows' own settings windows and tools | Power management API; IP Helper API; WMI and DISM; sfc, DISM, netsh and ipconfig; a fixed list of Windows programs |
 
 ## Safety guidance
 
@@ -152,7 +156,7 @@ RunOnce entries have no enabled state and can't be changed.
 
 ### Scheduled tasks
 
-Show > Scheduled tasks lists Task Scheduler's tasks, hidden ones included, through its COM
+Startup > Scheduled tasks lists Task Scheduler's tasks, hidden ones included, through its COM
 API (`src-tauri/src/tasks.rs`): when each runs, its last and next run, the program it
 starts, the account it runs as and its folder. Windows' own tasks (`\Microsoft\Windows\`)
 are hidden unless "Show Windows tasks" is ticked.
@@ -166,7 +170,7 @@ administrator rights can only be changed by an administrator.
 
 ### Services
 
-Show > Services lists Windows services, not drivers, from the Service Control Manager
+Startup > Services lists Windows services, not drivers, from the Service Control Manager
 (`src-tauri/src/services.rs`): how each starts, whether it's running, its program and the
 account it runs as. Services whose program is in the Windows folder are Windows' own; they
 are hidden unless "Show Windows services" is ticked.
@@ -216,7 +220,7 @@ cargo test tweaks::tests::this_pc -- --ignored --nocapture
 
 ## System
 
-The System tab has six lists, picked with **Show**:
+The System tab has six sub tabs:
 
 - **Power plans** (`src-tauri/src/power.rs`): the plans on this PC and the one in use, with
   **Use this plan** to switch. High performance, Ultimate Performance and Power saver are

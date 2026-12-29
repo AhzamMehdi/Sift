@@ -40,19 +40,40 @@ import type { MenuItem } from "../win/Menu";
 
 export type TabId = "drives" | "analyzer" | "junk" | "apps" | "startup" | "tweaks" | "system" | "large" | "duplicates" | "empty" | "insights";
 
+/** Every page. The window shows them in groups (GROUPS). */
 export const TABS: { id: TabId; label: string }[] = [
   { id: "drives", label: "Drives" },
   { id: "analyzer", label: "Disk Analyzer" },
+  { id: "large", label: "Large Files" },
+  { id: "duplicates", label: "Duplicates" },
+  { id: "empty", label: "Empty Folders" },
+  { id: "insights", label: "Insights" },
   { id: "junk", label: "Junk Cleaner" },
   { id: "apps", label: "Installed Apps" },
   { id: "startup", label: "Startup" },
   { id: "tweaks", label: "Tweaks" },
   { id: "system", label: "System" },
-  { id: "large", label: "Large Files" },
-  { id: "duplicates", label: "Duplicates" },
-  { id: "empty", label: "Empty Folders" },
-  { id: "insights", label: "Insights" },
 ];
+
+/** The top row of tabs. Disk holds several pages; Startup and System hold several views of
+ *  one page (SUB_VIEWS). Those show as sub tabs in a second row. */
+export interface TabGroup {
+  label: string;
+  /** With its menu access key. */
+  menuLabel: string;
+  tabs: TabId[];
+}
+
+export const GROUPS: TabGroup[] = [
+  { label: "Disk", menuLabel: "&Disk", tabs: ["drives", "analyzer", "large", "duplicates", "empty", "insights"] },
+  { label: "Junk Cleaner", menuLabel: "&Junk Cleaner", tabs: ["junk"] },
+  { label: "Installed Apps", menuLabel: "Installed &Apps", tabs: ["apps"] },
+  { label: "Startup", menuLabel: "Sta&rtup", tabs: ["startup"] },
+  { label: "Tweaks", menuLabel: "T&weaks", tabs: ["tweaks"] },
+  { label: "System", menuLabel: "S&ystem", tabs: ["system"] },
+];
+
+export const groupOf = (tab: TabId) => GROUPS.find((g) => g.tabs.includes(tab)) ?? GROUPS[0];
 
 export type ThemePref = "system" | "light" | "dark";
 
@@ -64,6 +85,8 @@ export interface Settings {
   scanThreads: number;
   startTab: TabId | "last";
   lastTab: TabId;
+  /** The Disk sub tab to go back to. */
+  diskTab: TabId;
   showStatusBar: boolean;
   showDetails: boolean;
   treemapColors: "type" | "safety";
@@ -90,6 +113,7 @@ const DEFAULTS: Settings = {
   scanThreads: 0,
   startTab: "drives",
   lastTab: "drives",
+  diskTab: "drives",
   showStatusBar: true,
   showDetails: true,
   treemapColors: "type",
@@ -336,6 +360,51 @@ export function reloadSettings() {
 export function setTab(tab: TabId) {
   setState({ tab, selection: null });
   if (state.settings.lastTab !== tab) updateSettings({ lastTab: tab });
+  if (groupOf(tab) === GROUPS[0] && state.settings.diskTab !== tab) updateSettings({ diskTab: tab });
+}
+
+/** Go to a top tab, at the sub tab used there last. */
+export function openGroup(group: TabGroup) {
+  if (groupOf(state.tab) !== group) setTab(group === GROUPS[0] ? state.settings.diskTab : group.tabs[0]);
+}
+
+export interface SubTab {
+  key: string;
+  label: string;
+  current: boolean;
+  open: () => void;
+}
+
+const STARTUP_VIEWS: [StartupView, string][] = [
+  ["apps", "Startup apps"],
+  ["tasks", "Scheduled tasks"],
+  ["services", "Services"],
+];
+const SYSTEM_VIEWS: [SystemView, string][] = [
+  ["power", "Power plans"],
+  ["dns", "DNS servers"],
+  ["updates", "Windows Update"],
+  ["features", "Windows features"],
+  ["repairs", "Repairs"],
+  ["tools", "Windows tools"],
+];
+
+/** A group's sub tabs; none if it has only one page. */
+export function subTabs(group: TabGroup, tab: TabId, settings: Settings): SubTab[] {
+  const views = <V extends string>(list: [V, string][], now: V, save: (view: V) => void) =>
+    list.map<SubTab>(([key, label]) => ({
+      key,
+      label,
+      current: tab === group.tabs[0] && now === key,
+      open: () => {
+        save(key);
+        setTab(group.tabs[0]);
+      },
+    }));
+  if (group.tabs[0] === "startup") return views(STARTUP_VIEWS, settings.startupView, (startupView) => updateSettings({ startupView }));
+  if (group.tabs[0] === "system") return views(SYSTEM_VIEWS, settings.systemView, (systemView) => updateSettings({ systemView }));
+  if (group.tabs.length < 2) return [];
+  return TABS.filter((t) => group.tabs.includes(t.id)).map((t) => ({ key: t.id, label: t.label, current: t.id === tab, open: () => setTab(t.id) }));
 }
 
 function applyTheme() {

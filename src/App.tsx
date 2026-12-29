@@ -1,20 +1,22 @@
-// Sift main window: menu bar, the current tab's toolbar, Task Manager-style tabs,
+// Sift main window: menu bar, the current tab's toolbar, tabs with sub tabs below them,
 // the tab page and a status bar.
 
 import { memo, useEffect, useMemo, useState, type ComponentType } from "react";
 import { api, errorMessage } from "./lib/api";
 import { formatBytes, formatCount } from "./lib/format";
 import {
-  TABS,
+  GROUPS,
   checkForUpdates,
   installUpdate,
   copyText,
   initApp,
   getState,
+  groupOf,
   loadApps,
   loadStartup,
   measureJunk,
   notify,
+  openGroup,
   requestRemoval,
   scanAllDrives,
   setState,
@@ -22,6 +24,7 @@ import {
   setTab,
   startScan,
   stopScan,
+  subTabs,
   updateSettings,
   useApp,
   type TabId,
@@ -89,9 +92,14 @@ function useMenus(): TopMenu[] {
 
   return useMemo<TopMenu[]>(() => {
     const view: MenuItem[] = [
-      ...TABS.map<MenuItem>((t, i) => ({ label: t.label, shortcut: i < 9 ? `Ctrl+${i + 1}` : undefined, radio: true, checked: tab === t.id, onClick: () => setTab(t.id) })),
+      ...GROUPS.map<MenuItem>((g, i) => {
+        const subs = subTabs(g, tab, settings);
+        return subs.length
+          ? { label: g.menuLabel, submenu: subs.map((s) => ({ label: s.label, radio: true, checked: s.current, onClick: s.open })) }
+          : { label: g.menuLabel, shortcut: `Ctrl+${i + 1}`, radio: true, checked: g.tabs.includes(tab), onClick: () => openGroup(g) };
+      }),
       { separator: true },
-      { label: "&Details pane", checked: settings.showDetails, onClick: () => updateSettings({ showDetails: !settings.showDetails }) },
+      { label: "Details &pane", checked: settings.showDetails, onClick: () => updateSettings({ showDetails: !settings.showDetails }) },
       { label: "&Status bar", checked: settings.showStatusBar, onClick: () => updateSettings({ showStatusBar: !settings.showStatusBar }) },
       { separator: true },
       {
@@ -202,11 +210,16 @@ function useGlobalKeys() {
       if (getState().dialog) return;
       const k = e.key;
       const ctrl = e.ctrlKey && !e.altKey;
-      if (ctrl && /^[1-9]$/.test(k) && Number(k) <= TABS.length) {
-        setTab(TABS[Number(k) - 1].id);
+      if (ctrl && /^[1-9]$/.test(k) && Number(k) <= GROUPS.length) {
+        openGroup(GROUPS[Number(k) - 1]);
       } else if (ctrl && k === "Tab") {
-        const i = TABS.findIndex((t) => t.id === getState().tab);
-        setTab(TABS[(i + (e.shiftKey ? TABS.length - 1 : 1)) % TABS.length].id);
+        const i = GROUPS.indexOf(groupOf(getState().tab));
+        openGroup(GROUPS[(i + (e.shiftKey ? GROUPS.length - 1 : 1)) % GROUPS.length]);
+      } else if (ctrl && (k === "PageDown" || k === "PageUp")) {
+        const { tab, settings } = getState();
+        const subs = subTabs(groupOf(tab), tab, settings);
+        const i = subs.findIndex((s) => s.current);
+        if (subs.length) subs[(i + (k === "PageUp" ? subs.length - 1 : 1)) % subs.length].open();
       } else if (ctrl && k.toLowerCase() === "f") {
         focusSearch();
       } else if (ctrl && k.toLowerCase() === "o") {
@@ -287,7 +300,10 @@ export default function App() {
 
 function MainWindow() {
   const tab = useApp((s) => s.tab);
-  const showStatus = useApp((s) => s.settings.showStatusBar);
+  const settings = useApp((s) => s.settings);
+  const showStatus = settings.showStatusBar;
+  const group = groupOf(tab);
+  const subs = subTabs(group, tab, settings);
   const notice = useApp((s) => s.notice);
   const update = useApp((s) => s.update);
   const dialog = useApp((s) => s.dialog);
@@ -306,12 +322,21 @@ function MainWindow() {
             <Face seed="sift" size={26} bob={false} />
             Sift
           </span>
-          {TABS.map((t) => (
-            <button key={t.id} type="button" role="tab" className="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
-              {t.label}
+          {GROUPS.map((g) => (
+            <button key={g.label} type="button" role="tab" className="tab" aria-selected={g === group} onClick={() => openGroup(g)}>
+              {g.label}
             </button>
           ))}
         </div>
+        {subs.length > 0 && (
+          <div className="subtabs" role="tablist" aria-label={`${group.label} sections`}>
+            {subs.map((s) => (
+              <button key={s.key} type="button" role="tab" className="subtab" aria-selected={s.current} onClick={s.open}>
+                {s.label}
+              </button>
+            ))}
+          </div>
+        )}
         {update && (
           <InfoBar kind="info">
             <span className="mr-2">Sift {update.version} is ready.</span>
@@ -338,7 +363,7 @@ function MainWindow() {
             )}
           </InfoBar>
         )}
-        <main className="flex min-h-0 flex-1 flex-col" style={{ background: "var(--pane)" }} role="tabpanel" aria-label={TABS.find((t) => t.id === tab)?.label}>
+        <main className="flex min-h-0 flex-1 flex-col" style={{ background: "var(--pane)" }} role="tabpanel" aria-label={subs.find((s) => s.current)?.label ?? group.label}>
           <PageHost key={tab} tab={tab} />
         </main>
         {showStatus && status.node}

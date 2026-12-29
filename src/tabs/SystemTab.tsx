@@ -1,5 +1,5 @@
-// System: power plans, DNS servers, Windows Update, Windows features, repairs and Windows' own tools, picked
-// with Show.
+// System: power plans, DNS servers, Windows Update, Windows features, repairs and
+// Windows' own tools, one per sub tab.
 //
 // Power plan, DNS and Windows Update changes are recorded in File > Change history with what they replaced,
 // so Undo puts it back (src-tauri/src/power.rs, dns.rs, updates.rs). Features and repairs run Windows'
@@ -9,7 +9,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage } from "../lib/api";
-import { addPowerPlan, loadDns, loadFeatures, loadPanels, loadPower, loadRepairs, loadUpdates, notify, openContextMenu, runRepair, setDns, setFeature, setPowerPlan, setState, setUpdateMode, updateSettings, useApp, type SystemView } from "../lib/store";
+import { addPowerPlan, loadDns, loadFeatures, loadPanels, loadPower, loadRepairs, loadUpdates, notify, openContextMenu, runRepair, setDns, setFeature, setPowerPlan, setState, setUpdateMode, useApp } from "../lib/store";
 import type { DnsAdapter, DnsChoice, DnsPreset, FeatureItem, PanelItem, PolicyValue, PowerPlan, RepairItem, UpdateMode } from "../lib/types";
 import { Dialog, EmptyState, InfoBar, ProgressBar, PropRow, Splitter, ToolButton, ToolSep, usePaneWidth } from "../win/Controls";
 import { G, Glyph } from "../win/Glyph";
@@ -26,23 +26,6 @@ export function SystemTab() {
   if (view === "repairs") return <RepairsView />;
   if (view === "tools") return <ToolsView />;
   return <PowerView />;
-}
-
-function SystemViewPicker() {
-  const view = useApp((s) => s.settings.systemView);
-  return (
-    <>
-      <span className="tb-label">Show:</span>
-      <select className="combo" value={view} onChange={(e) => updateSettings({ systemView: e.target.value as SystemView })} aria-label="Show">
-        <option value="power">Power plans</option>
-        <option value="dns">DNS servers</option>
-        <option value="updates">Windows Update</option>
-        <option value="features">Windows features</option>
-        <option value="repairs">Repairs</option>
-        <option value="tools">Windows tools</option>
-      </select>
-    </>
-  );
 }
 
 /** Load when first shown, and again on F5. */
@@ -104,8 +87,6 @@ function PowerView() {
   return (
     <>
       <TabToolbar>
-        <SystemViewPicker />
-        <ToolSep />
         <ToolButton
           glyph={sel && !sel.added ? G.check : G.power}
           label={sel && !sel.added ? "Add this plan" : "Use this plan"}
@@ -199,8 +180,6 @@ function DnsView() {
   return (
     <>
       <TabToolbar>
-        <SystemViewPicker />
-        <ToolSep />
         <ToolButton glyph={G.settings} label="Change DNS…" onClick={() => setChanging(sel)} disabled={!sel} />
         <ToolButton glyph={G.link} label="Network Connections" onClick={() => void openPanel("network")} />
         <ToolSep />
@@ -409,8 +388,6 @@ function UpdatesView() {
   return (
     <>
       <TabToolbar>
-        <SystemViewPicker />
-        <ToolSep />
         <ToolButton glyph={G.check} label={sel?.mode === "delayed" ? "Use this…" : "Use this"} onClick={() => sel && use(sel)} disabled={!sel || busy || !!cant(sel)} title={(sel && cant(sel)) ?? undefined} />
         <ToolButton glyph={G.settings} label="Open Windows Update" onClick={() => void openPanel("windows-update")} title="Check for updates or pause them in Windows' Settings" />
         <ToolSep />
@@ -592,8 +569,6 @@ function FeaturesView() {
   return (
     <>
       <TabToolbar>
-        <SystemViewPicker />
-        <ToolSep />
         <ToolButton glyph={G.power} label={sel?.on ? "Turn off…" : "Turn on…"} onClick={() => sel && ask(sel)} disabled={!sel || !!cant(sel)} title={(sel && cant(sel)) ?? undefined} />
         <ToolButton glyph={G.more} label="All Windows features" onClick={() => void openPanel("windows-features")} title="Open Windows' own list, with every feature" />
         <ToolSep />
@@ -695,8 +670,6 @@ function RepairsView() {
   return (
     <>
       <TabToolbar>
-        <SystemViewPicker />
-        <ToolSep />
         <ToolButton
           glyph={G.play}
           label={sel?.warning ? "Run…" : "Run"}
@@ -801,8 +774,6 @@ function ToolsView() {
   return (
     <>
       <TabToolbar>
-        <SystemViewPicker />
-        <ToolSep />
         <ToolButton glyph={G.reveal} label="Open" onClick={() => sel && void openPanel(sel.id)} disabled={!sel} title="Open the selected tool (Enter)" />
         <ToolButton glyph={G.refresh} label="Refresh" showLabel={false} onClick={() => void loadPanels()} title="Refresh (F5)" />
       </TabToolbar>

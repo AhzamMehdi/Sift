@@ -33,19 +33,19 @@ const PANEL_WIDTH: f64 = 360.0;
 const PANEL_HEIGHT: f64 = 440.0;
 const PANEL_MARGIN: f64 = 12.0;
 
-/// The window's tabs, in its order (src/lib/store.ts TABS), with menu mnemonics.
+/// The window's pages, in its order (src/lib/store.ts TABS), with menu mnemonics.
 const TABS: [(&str, &str); 11] = [
     ("drives", "&Drives"),
     ("analyzer", "Disk &Analyzer"),
+    ("large", "&Large Files"),
+    ("duplicates", "D&uplicates"),
+    ("empty", "&Empty Folders"),
+    ("insights", "I&nsights"),
     ("junk", "&Junk Cleaner"),
     ("apps", "&Installed Apps"),
     ("startup", "&Startup"),
     ("tweaks", "&Tweaks"),
     ("system", "S&ystem"),
-    ("large", "&Large Files"),
-    ("duplicates", "D&uplicates"),
-    ("empty", "&Empty Folders"),
-    ("insights", "I&nsights"),
 ];
 
 /// What the window's close button does (Tools > Options).
@@ -132,15 +132,15 @@ fn panel_lock(app: &AppHandle) -> std::sync::MutexGuard<'_, Panel> {
 
 /// Create the tray icon. Called from the setup hook.
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
-    let menu = build_menu(app)?;
-    TrayIconBuilder::with_id(TRAY_ID)
+    let icon = TrayIconBuilder::with_id(TRAY_ID)
         .icon(tauri::include_image!("icons/32x32.png"))
         .tooltip("Sift")
-        .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(on_menu_event)
         .on_tray_icon_event(on_tray_event)
         .build(app)?;
+    // Sift opens the menu itself (`open_menu`).
+    icon.with_inner_tray_icon(|i| i.set_show_menu_on_right_click(false))?;
     spawn_watcher(app.clone());
     Ok(())
 }
@@ -200,7 +200,7 @@ fn listed(d: &DriveInfo) -> bool {
     d.available && d.total_bytes.is_some() && matches!(d.drive_type, DriveType::Fixed | DriveType::Removable)
 }
 
-/// Built just before the menu opens (right button down), so it is always current.
+/// Built just before the menu opens, so it is always current.
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let tray = tray_state(app);
     let decimal = tray.decimal.load(Ordering::Relaxed);
@@ -256,6 +256,38 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     Ok(menu)
 }
 
+/// Right-click: build the menu, then open it at the pointer.
+///
+/// The tray library can open a menu by itself, but only one it was given beforehand. For
+/// icons under "Show hidden icons", Windows sends button down and up together, so replacing
+/// the menu on button down destroyed it while it was opening: it came up broken and its
+/// items did nothing.
+#[cfg(windows)]
+fn open_menu(icon: &TrayIcon, at: PhysicalPosition<f64>) -> tauri::Result<()> {
+    use tauri::menu::ContextMenu;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, SetForegroundWindow, TrackPopupMenu, TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_NULL};
+
+    let menu = build_menu(icon.app_handle())?;
+    let handle = menu.hpopupmenu()?;
+    // The icon keeps the menu alive and receives the choice, which arrives after it closes.
+    icon.set_menu(Some(menu))?;
+    let owner = icon.with_inner_tray_icon(|i| i.window_handle() as isize)?;
+    // SAFETY: the icon's window and the menu it now holds are both live, and this is the
+    // thread that made them. In front first, or a click elsewhere wouldn't close the menu;
+    // the empty message afterwards is what Microsoft documents for tray menus.
+    unsafe {
+        SetForegroundWindow(owner as _);
+        TrackPopupMenu(handle as _, TPM_BOTTOMALIGN | TPM_LEFTALIGN, at.x as i32, at.y as i32, 0, owner as _, std::ptr::null());
+        PostMessageW(owner as _, WM_NULL, 0, 0);
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn open_menu(icon: &TrayIcon, _at: PhysicalPosition<f64>) -> tauri::Result<()> {
+    icon.set_menu(Some(build_menu(icon.app_handle())?))
+}
+
 fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     let id = event.id().as_ref();
     match id {
@@ -306,13 +338,10 @@ fn on_tray_event(icon: &TrayIcon, event: TrayIconEvent) {
     let app = icon.app_handle();
     match event {
         TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } => toggle_panel(app, rect),
-        TrayIconEvent::Click { button: MouseButton::Right, button_state: MouseButtonState::Down, .. } => {
+        TrayIconEvent::Click { button: MouseButton::Right, button_state: MouseButtonState::Up, position, .. } => {
             hide_panel(app);
-            match build_menu(app) {
-                Ok(menu) => {
-                    let _ = icon.set_menu(Some(menu));
-                }
-                Err(e) => tracing::warn!(error = %e, "could not build the tray menu"),
+            if let Err(e) = open_menu(icon, position) {
+                tracing::warn!(error = %e, "could not open the tray menu");
             }
         }
         TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => {
@@ -424,6 +453,9 @@ fn create_panel(app: &AppHandle) {
             .skip_taskbar(true)
             .always_on_top(true)
             .visible(false)
+            // Made while the pointer is over the icon: taking the focus then would close
+            // Windows' hidden-icons flyout. `show_panel` focuses it.
+            .focused(false)
             .zoom_hotkeys_enabled(false)
             .build();
         match built {
@@ -721,7 +753,7 @@ mod tests {
         for c in [CloseAction::Ask, CloseAction::Tray, CloseAction::Exit] {
             assert_eq!(CloseAction::from_u8(c.to_u8()), c);
         }
-        assert_eq!(TABS.map(|(id, _)| id), ["drives", "analyzer", "junk", "apps", "startup", "tweaks", "system", "large", "duplicates", "empty", "insights"]);
+        assert_eq!(TABS.map(|(id, _)| id), ["drives", "analyzer", "large", "duplicates", "empty", "insights", "junk", "apps", "startup", "tweaks", "system"]);
     }
 
     #[test]

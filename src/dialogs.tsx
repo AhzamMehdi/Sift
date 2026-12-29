@@ -551,8 +551,9 @@ function AboutDialog() {
 }
 
 const SHORTCUTS: [string, string][] = [
-  ["Ctrl+1 to Ctrl+9", "Switch to one of the first nine tabs"],
+  ["Ctrl+1 to Ctrl+6", "Switch to a tab"],
   ["Ctrl+Tab, Ctrl+Shift+Tab", "Next or previous tab"],
+  ["Ctrl+Page Down, Ctrl+Page Up", "Next or previous sub tab"],
   ["Ctrl+F", "Search in the current tab"],
   ["F5", "Refresh, or rescan in Disk Analyzer"],
   ["Ctrl+O", "Scan a folder"],

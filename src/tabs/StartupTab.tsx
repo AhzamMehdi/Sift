@@ -1,4 +1,4 @@
-// Startup: what runs on its own. Three views, picked with Show: startup apps (this file),
+// Startup: what runs on its own. Three views, one per sub tab: startup apps (this file),
 // scheduled tasks (TasksView.tsx) and services (ServicesView.tsx).
 //
 // Startup apps have the same enabled state Task Manager shows. Enable/Disable changes that
@@ -14,7 +14,7 @@ import { G, SafetyIndicator, SafetyNote, ShellIcon } from "../win/Glyph";
 import { ListView, type Column } from "../win/ListView";
 import { ServicesView } from "./ServicesView";
 import { DetailsFrame, TabStatus, TabToolbar, properties, reveal } from "./shared";
-import { AdminDialog, ConfirmDialog, SAFETY_RANK, ViewPicker, plural, sortRows } from "./startupShared";
+import { AdminDialog, ConfirmDialog, SAFETY_RANK, plural, sortRows } from "./startupShared";
 import { TasksView } from "./TasksView";
 
 type SortKey = "name" | "publisher" | "status" | "scope" | "source" | "safety";
@@ -120,8 +120,6 @@ function StartupAppsView() {
   return (
     <>
       <TabToolbar>
-        <ViewPicker />
-        <ToolSep />
         <span title={sel ? (cantToggle(sel) ?? (needsAdmin(sel) ? "Needs administrator rights: this app starts for all users." : "")) : ""} className="inline-flex">
           <ToolButton
             glyph={sel && needsAdmin(sel) ? G.admin : G.power}

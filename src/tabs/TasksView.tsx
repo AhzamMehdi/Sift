@@ -11,7 +11,7 @@ import { EmptyState, InfoBar, PropRow, SearchField, Splitter, ToolButton, ToolSe
 import { G, SafetyIndicator, SafetyNote, ShellIcon } from "../win/Glyph";
 import { ListView, type Column } from "../win/ListView";
 import { DetailsFrame, TabStatus, TabToolbar, properties, reveal } from "./shared";
-import { AdminDialog, ConfirmDialog, SAFETY_RANK, ViewPicker, plural, sortRows } from "./startupShared";
+import { AdminDialog, ConfirmDialog, SAFETY_RANK, plural, sortRows } from "./startupShared";
 
 type SortKey = "name" | "publisher" | "status" | "runs" | "lastRun" | "nextRun" | "folder" | "safety";
 
@@ -143,8 +143,6 @@ export function TasksView() {
   return (
     <>
       <TabToolbar>
-        <ViewPicker />
-        <ToolSep />
         <span title={sel ? (cantToggle(sel) ?? "") : ""} className="inline-flex">
           <ToolButton glyph={G.power} label={sel?.enabled === false ? "Enable" : "Disable"} onClick={() => sel && toggle(sel)} disabled={!sel || busy || !!cantToggle(sel)} />
         </span>

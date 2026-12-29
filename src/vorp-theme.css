@@ -144,6 +144,33 @@ body {
   display: none;
 }
 
+/* Sub tabs: a quieter second row, so the two levels don't look alike. */
+.subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  padding: 0 18px 8px;
+}
+.subtab {
+  height: 28px;
+  padding: 0 11px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.subtab:hover {
+  color: var(--text);
+  background: var(--control-hover);
+}
+.subtab[aria-selected="true"] {
+  color: var(--text);
+  background: var(--control-hover);
+  font-weight: 600;
+}
+
 main[role="tabpanel"] {
   margin: 0 14px;
   border: 1px solid var(--line);

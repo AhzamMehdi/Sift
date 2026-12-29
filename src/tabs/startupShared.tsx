@@ -1,26 +1,10 @@
 // Pieces shared by the Startup tab's three views (startup apps, scheduled tasks, services):
-// the Show picker, the Review-first confirmation, the administrator prompt and sorting.
+// the Review-first confirmation, the administrator prompt and sorting.
 
 import { useState, type ReactNode } from "react";
-import { updateSettings, useApp, type StartupView } from "../lib/store";
 import type { AppSafety } from "../lib/types";
 import { Dialog } from "../win/Controls";
 import { G, Glyph, SafetyNote } from "../win/Glyph";
-
-/** Toolbar combo that switches the Startup tab between its three lists. */
-export function ViewPicker() {
-  const view = useApp((s) => s.settings.startupView);
-  return (
-    <>
-      <span className="tb-label">Show:</span>
-      <select className="combo" value={view} onChange={(e) => updateSettings({ startupView: e.target.value as StartupView })} aria-label="Show">
-        <option value="apps">Startup apps</option>
-        <option value="tasks">Scheduled tasks</option>
-        <option value="services">Services</option>
-      </select>
-    </>
-  );
-}
 
 /** Sort rows by a column value; numbers numerically, text naturally. */
 export function sortRows<T>(rows: readonly T[], val: (row: T) => string | number, desc: boolean): T[] {

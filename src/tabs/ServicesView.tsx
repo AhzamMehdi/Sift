@@ -12,7 +12,7 @@ import { EmptyState, InfoBar, PropRow, SearchField, Splitter, ToolButton, ToolSe
 import { G, SafetyIndicator, SafetyNote, ShellIcon } from "../win/Glyph";
 import { ListView, type Column } from "../win/ListView";
 import { DetailsFrame, TabStatus, TabToolbar, properties, reveal } from "./shared";
-import { AdminDialog, ConfirmDialog, SAFETY_RANK, ViewPicker, plural, sortRows } from "./startupShared";
+import { AdminDialog, ConfirmDialog, SAFETY_RANK, plural, sortRows } from "./startupShared";
 
 type SortKey = "name" | "publisher" | "starts" | "status" | "account" | "safety";
 
@@ -140,8 +140,6 @@ export function ServicesView() {
   return (
     <>
       <TabToolbar>
-        <ViewPicker />
-        <ToolSep />
         <span title={sel ? (cantChange(sel) ?? (elevated ? "" : "Needs administrator rights: Windows only lets an administrator change services.")) : ""} className="inline-flex">
           <ToolButton
             glyph={sel && !elevated ? G.admin : G.power}
