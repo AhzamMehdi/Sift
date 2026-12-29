@@ -1,6 +1,7 @@
 mod apps;
 mod categories;
 mod changes;
+mod closing;
 mod clean;
 mod cmd_removal;
 mod cmd_system;
@@ -100,6 +101,7 @@ pub fn run() {
             }
             app.manage(launch::LaunchScan(Mutex::new(launch_scan)));
             tray::setup(app.handle())?;
+            closing::listen(app.handle());
             cmd_system::show_window_fallback(app.handle());
             Ok(())
         })

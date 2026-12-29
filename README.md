@@ -538,6 +538,7 @@ src-tauri/src/
   panels.rs      Windows' own settings windows and tools, opened by id
   changes.rs     change history: what each change replaced, undo with a changed-since check
   restore.rs     Windows restore points (System Restore), System Protection settings
+  closing.rs     lets the installer ask Sift to close
   uninstall.rs   starts an app's own uninstaller and watches for the app to disappear
   leftovers.rs   what uninstalled apps left behind: search, ratings, removal with undo
   leftovers/tracking.rs   install tracking: snapshots before and after an install, records
@@ -563,9 +564,10 @@ src/
   The Duplicates tab detects hard links when it compares contents.
 - A few system folders deny even administrators (System Volume Information, for example);
   scans count them as unreadable.
-- The installer can't close Sift, because Sift runs as administrator and the installer
-  doesn't. If Sift is open, the installer says so: exit Sift (File > Exit, or Exit Sift in
-  the tray menu), then run the installer again.
+- Sift runs as administrator and its installer doesn't, so the installer can't close Sift
+  itself. It asks you, then signals Sift, which exits unless it is changing something
+  (`src-tauri/src/closing.rs`, `src-tauri/windows/hooks.nsh`). Sift 0.2.0 and earlier can't
+  hear the signal: when updating from those, the installer asks you to exit Sift and retry.
 - Microsoft Store apps are listed for the Windows account Sift runs as; packages installed
   just for other accounts aren't shown.
 - "Scan with Sift" is in the classic menu, so Windows 11 shows it under "Show more
