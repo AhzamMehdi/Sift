@@ -9,8 +9,8 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage } from "../lib/api";
-import { addPowerPlan, loadDns, loadFeatures, loadPanels, loadPower, loadRepairs, loadUpdates, notify, openContextMenu, runRepair, setDns, setFeature, setPowerPlan, setState, setUpdateMode, useApp } from "../lib/store";
-import type { DnsAdapter, DnsChoice, DnsPreset, FeatureItem, PanelItem, PolicyValue, PowerPlan, RepairItem, UpdateMode } from "../lib/types";
+import { addPowerPlan, loadDns, loadFeatures, loadPanels, loadPower, loadRepairs, loadUpdates, notify, openContextMenu, runRepair, setDns, setFeature, setPowerMode, setPowerPlan, setState, setUpdateMode, useApp } from "../lib/store";
+import type { DnsAdapter, DnsChoice, DnsPreset, FeatureItem, PanelItem, PolicyValue, PowerMode, PowerPlan, RepairItem, UpdateMode } from "../lib/types";
 import { Dialog, EmptyState, InfoBar, ProgressBar, PropRow, Splitter, ToolButton, ToolSep, usePaneWidth, Switch } from "../win/Controls";
 import { G, Glyph, RowGlyph, ShellIcon, StatusDot } from "../win/Glyph";
 import { formatDate } from "../lib/format";
@@ -20,6 +20,7 @@ import { AdminDialog, plural } from "./startupShared";
 
 export function SystemTab() {
   const view = useApp((s) => s.settings.systemView);
+  if (view === "modes") return <PowerModesView />;
   if (view === "dns") return <DnsView />;
   if (view === "updates") return <UpdatesView />;
   if (view === "features") return <FeaturesView />;
@@ -87,6 +88,107 @@ const REPAIR_GLYPHS: Record<string, string> = {
   "reset-network": G.network,
 };
 
+const modeGlyph = (m: PowerMode) => (/efficiency/i.test(m.name) ? G.battery : /performance/i.test(m.name) ? G.speedHigh : G.speedMedium);
+const modeStatus = (m: PowerMode) => (m.pluggedIn && m.onBattery ? "In use" : m.pluggedIn ? "When plugged in" : m.onBattery ? "On battery" : "Available");
+
+const NO_MODES: PowerMode[] = [];
+
+/** Windows' power modes, for PCs with Modern Standby. */
+function PowerModesView() {
+  const power = useApp((s) => s.power);
+  const error = power.error;
+  const modes = power.data?.modes ?? NO_MODES;
+  const plan = power.data?.plans.find((p) => p.active);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [needsAdmin, setNeedsAdmin] = useState(false);
+  const [width, dragWidth] = usePaneWidth(320);
+  useLoaded(!!power.data, loadPower);
+  const sel = modes.find((m) => m.id === selected) ?? null;
+
+  const act = async (m: PowerMode, pluggedIn: boolean, onBattery: boolean) => {
+    if (busy || ((!pluggedIn || m.pluggedIn) && (!onBattery || m.onBattery))) return;
+    setBusy(true);
+    const r = await setPowerMode(m, pluggedIn, onBattery);
+    setBusy(false);
+    if (r === "needsAdmin") setNeedsAdmin(true);
+  };
+
+  const columns: Column<PowerMode>[] = [
+    { key: "name", title: "Power mode", width: 260, render: (m) => (
+        <>
+          <RowGlyph g={modeGlyph(m)} />
+          <span className="truncate">{m.name}</span>
+        </>
+      ) },
+    { key: "status", title: "Status", width: 160, render: (m) => <StatusDot on={m.pluggedIn || m.onBattery}>{modeStatus(m)}</StatusDot> },
+    { key: "about", title: "Description", width: 460, render: (m) => <span className="truncate">{m.description}</span>, tip: (m) => m.description },
+  ];
+  const using = (on: (m: PowerMode) => boolean) => modes.find(on)?.name ?? "another mode";
+
+  return (
+    <>
+      <TabToolbar>
+        <ToolButton glyph={G.power} label="Use this mode" onClick={() => sel && void act(sel, true, true)} disabled={!sel || busy || (sel.pluggedIn && sel.onBattery)} title="Use it both when plugged in and on battery" />
+        <ToolButton glyph={G.bolt} label="Only when plugged in" onClick={() => sel && void act(sel, true, false)} disabled={!sel || busy || sel.pluggedIn} />
+        <ToolButton glyph={G.battery} label="Only on battery" onClick={() => sel && void act(sel, false, true)} disabled={!sel || busy || sel.onBattery} />
+        <ToolSep />
+        <ToolButton glyph={G.settings} label="Windows' Settings" onClick={() => void openPanel("power-mode")} title="Open Power in Windows' Settings" />
+        <CommonButtons onRefresh={() => void loadPower()} />
+      </TabToolbar>
+      {error && <InfoBar>{error}</InfoBar>}
+      {!modes.length ? (
+        <EmptyState title={power.loading ? "Reading power modes…" : power.data ? "This PC uses power plans instead of power modes" : "Power modes could not be read"} />
+      ) : (
+      <div className="flex min-h-0 flex-1">
+        <ListView
+          id="power-modes"
+          ariaLabel="Power modes"
+          className="min-h-0 min-w-0 flex-1"
+          columns={columns}
+          rows={modes}
+          rowKey={(m) => m.id}
+          selected={selected}
+          onSelect={(m) => setSelected(m.id)}
+          onActivate={(m) => void act(m, true, true)}
+          onContextMenu={(m, e) =>
+            m &&
+            openContextMenu(e, [
+              { label: "&Use this mode", disabled: busy || (m.pluggedIn && m.onBattery), onClick: () => void act(m, true, true) },
+              { label: "Only when &plugged in", disabled: busy || m.pluggedIn, onClick: () => void act(m, true, false) },
+              { label: "Only on &battery", disabled: busy || m.onBattery, onClick: () => void act(m, false, true) },
+            ])
+          }
+        />
+        <Splitter direction="vertical" onDrag={dragWidth} />
+        <DetailsFrame width={width}>
+          {sel ? (
+            <div className="flex h-full flex-col overflow-y-auto p-3">
+              <div className="selectable break-words text-[13px] font-semibold">{sel.name}</div>
+              <p className="mt-2">{sel.description}</p>
+              <div className="mt-3 border-t pt-2" style={{ borderColor: "var(--line)" }}>
+                <PropRow label="Status">{modeStatus(sel)}</PropRow>
+              </div>
+              <div className="mt-3" style={{ color: "var(--text-2)" }}>
+                Switching takes effect right away. Undo goes back to the mode used before. Modes are meant for the Balanced plan{plan ? `; this PC now uses ${plan.name}` : ""}.
+              </div>
+            </div>
+          ) : (
+            <Hint>Select a power mode to see what it does.</Hint>
+          )}
+        </DetailsFrame>
+      </div>
+      )}
+      {needsAdmin && <AdminDialog onClose={() => setNeedsAdmin(false)}>Windows only lets an administrator change the power mode.</AdminDialog>}
+      <TabStatus>
+        <div className="min-w-0 flex-1">
+          {modes.length > 0 && `Plugged in: ${using((m) => m.pluggedIn)}. On battery: ${using((m) => m.onBattery)}.`}
+        </div>
+      </TabStatus>
+    </>
+  );
+}
+
 function PowerView() {
   const power = useApp((s) => s.power);
   const [selected, setSelected] = useState<string | null>(null);
@@ -95,7 +197,7 @@ function PowerView() {
   const [width, dragWidth] = usePaneWidth(320);
   useLoaded(!!power.data, loadPower);
 
-  const rows = power.data ?? [];
+  const rows = power.data?.plans ?? [];
   const sel = rows.find((p) => p.id === selected) ?? null;
 
   const act = async (p: PowerPlan) => {
@@ -168,7 +270,7 @@ function PowerView() {
                 <div className="mt-3" style={{ color: "var(--text-2)" }}>
                   {sel.added
                     ? "Switching takes effect right away. Undo goes back to the plan used before."
-                    : "Windows comes with this plan, but this PC doesn't list it. Adding it makes a copy you can then switch to; Undo removes the copy."}
+                    : "Windows comes with this plan, but this PC doesn't list it. Adding it makes a plan with its settings that you can then switch to; Undo removes it."}
                 </div>
               </div>
             ) : (

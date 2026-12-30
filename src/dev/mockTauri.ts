@@ -220,6 +220,11 @@ let plans = [
   { id: "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", name: "High performance", description: "Favors speed over saving energy. The PC may use more power, run warmer and drain a battery sooner.", active: false, added: false },
   { id: "e9a42b02-d5df-448d-aa00-03f14749eb61", name: "Ultimate Performance", description: "High performance with the last power-saving pauses removed.", active: false, added: false },
 ];
+let powerModes = [
+  { id: "961cc777-2547-4f9d-8174-7d86181b8a7a", name: "Best power efficiency", description: "Saves energy by slowing the PC down where it can. Quieter, cooler and longer on battery.", pluggedIn: false, onBattery: false },
+  { id: "00000000-0000-0000-0000-000000000000", name: "Balanced", description: "Speeds up when there's work to do and saves energy the rest of the time.", pluggedIn: false, onBattery: true },
+  { id: "ded574b5-45a0-4f42-8737-46345c09c238", name: "Best performance", description: "Favors speed over saving energy. The PC may run warmer and louder, and drain a battery sooner.", pluggedIn: true, onBattery: false },
+];
 const dnsPresets = [
   { id: "cloudflare", name: "Cloudflare", description: "A fast public DNS service. No filtering.", servers: ["1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001"] },
   { id: "quad9", name: "Quad9", description: "A non-profit DNS service that blocks known malicious sites.", servers: ["9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9"] },
@@ -429,10 +434,17 @@ const handlers: Record<string, (a: any) => unknown> = {
     const to = plans.find((p) => p.active)!;
     return mockChange("system", `Power plan: ${to.name}`, `Power plan: ${was.name} → ${to.name}`, () => (plans = before));
   },
+  // Set `powerModes` to null to see the plans of a PC without Modern Standby.
+  list_power_modes: () => powerModes,
+  set_power_mode: (a) => {
+    const before = powerModes;
+    const to = powerModes.find((m) => m.id === a.id)!;
+    powerModes = powerModes.map((m) => ({ ...m, pluggedIn: a.pluggedIn ? m.id === a.id : m.pluggedIn, onBattery: a.onBattery ? m.id === a.id : m.onBattery }));
+    return mockChange("system", `Power mode: ${to.name}`, `Power mode → ${to.name}`, () => (powerModes = before));
+  },
   add_power_plan: (a) => {
     const before = plans;
     const p = plans.find((x) => x.id === a.id)!;
-    if (p.name === "Ultimate Performance") throw { code: "invalid_input", message: "Windows didn't keep Ultimate Performance. This PC may only support Balanced." };
     plans = plans.map((x) => (x.id === a.id ? { ...x, added: true } : x));
     return mockChange("system", `Added power plan ${p.name}`, `Added power plan ${p.name}`, () => (plans = before));
   },

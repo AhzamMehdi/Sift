@@ -109,6 +109,8 @@ pub enum Change {
     PowerPlan { before: PlanRef, after: PlanRef },
     /// A power plan copied from one Windows ships (`template`, its id).
     PowerPlanAdded { plan: PlanRef, template: String },
+    /// The power mode (its id) for battery, or for when the PC is plugged in.
+    PowerMode { battery: bool, before: String, after: String },
     /// A network adapter's own DNS servers for IPv4 or IPv6, as stored; "" means the network's.
     Dns { adapter: String, name: String, v6: bool, before: String, after: String },
 }
@@ -303,6 +305,10 @@ pub fn describe(change: &Change) -> String {
         }
         Change::PowerPlan { before, after } => format!("Power plan: {} → {}", before.name, after.name),
         Change::PowerPlanAdded { plan, .. } => format!("Added power plan {}", plan.name),
+        Change::PowerMode { battery, before, after } => {
+            let name = crate::power::mode_name;
+            format!("Power mode {}: {} → {}", if *battery { "on battery" } else { "when plugged in" }, name(before), name(after))
+        }
         Change::Dns { name, v6, before, after, .. } => {
             let show = |s: &str| if s.is_empty() { "from the network".to_string() } else { s.replace(',', ", ") };
             format!("{name}, {} DNS servers: {} → {}", if *v6 { "IPv6" } else { "IPv4" }, show(before), show(after))
@@ -381,6 +387,7 @@ mod platform {
             Change::Service { id, after, .. } => crate::services::exists(id)? == after.is_some(),
             Change::PowerPlan { after, .. } => crate::power::active_id()? == after.id,
             Change::PowerPlanAdded { plan, .. } => crate::power::exists(&plan.id)?,
+            Change::PowerMode { battery, after, .. } => crate::power::mode(*battery)? == *after,
             Change::Dns { adapter, v6, after, .. } => crate::dns::same(&crate::dns::own_servers(adapter, *v6), after),
         })
     }
@@ -417,6 +424,7 @@ mod platform {
             },
             Change::PowerPlan { before, .. } => crate::power::activate(&before.id).map(|_| ()),
             Change::PowerPlanAdded { plan, .. } => crate::power::remove_added(&plan.id),
+            Change::PowerMode { battery, before, .. } => crate::power::write_mode(*battery, before),
             Change::Dns { adapter, v6, before, .. } => crate::dns::write(adapter, *v6, before),
         }
     }
@@ -523,6 +531,7 @@ mod tests {
         let changes = vec![
             Change::PowerPlan { before: plan("a", "Balanced"), after: plan("b", "High performance") },
             Change::PowerPlanAdded { plan: plan("b", "High performance"), template: "c".into() },
+            Change::PowerMode { battery: true, before: "00000000-0000-0000-0000-000000000000".into(), after: "ded574b5-45a0-4f42-8737-46345c09c238".into() },
             Change::Dns { adapter: "{x}".into(), name: "Wi-Fi".into(), v6: false, before: String::new(), after: "1.1.1.1,1.0.0.1".into() },
         ];
         let (path, conn) = temp_db();
@@ -533,7 +542,7 @@ mod tests {
         assert_eq!(listed[0].area, Some(Area::System));
         assert_eq!(
             listed[0].lines,
-            ["Power plan: Balanced → High performance", "Added power plan High performance", "Wi-Fi, IPv4 DNS servers: from the network → 1.1.1.1, 1.0.0.1"]
+            ["Power plan: Balanced → High performance", "Added power plan High performance", "Power mode on battery: Balanced → Best performance", "Wi-Fi, IPv4 DNS servers: from the network → 1.1.1.1, 1.0.0.1"]
         );
     }
 

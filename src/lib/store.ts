@@ -29,6 +29,8 @@ import type {
   UpdateSettings,
   RepairItem,
   RepairReport,
+  PowerInfo,
+  PowerMode,
   PowerPlan,
   StartupItem,
   SystemInfo,
@@ -104,7 +106,7 @@ export interface Settings {
 }
 
 export type StartupView = "apps" | "tasks" | "services";
-export type SystemView = "power" | "dns" | "updates" | "features" | "repairs" | "tools";
+export type SystemView = "power" | "modes" | "dns" | "updates" | "features" | "repairs" | "tools";
 
 const DEFAULTS: Settings = {
   theme: "dark",
@@ -198,7 +200,7 @@ export interface AppState {
   tasks: Loadable<ScheduledTask[]>;
   services: Loadable<ServiceItem[]>;
   tweaks: Loadable<TweakItem[]>;
-  power: Loadable<PowerPlan[]>;
+  power: Loadable<PowerInfo>;
   dns: Loadable<DnsInfo>;
   panels: Loadable<PanelItem[]>;
   updates: Loadable<UpdateSettings>;
@@ -382,6 +384,7 @@ const STARTUP_VIEWS: [StartupView, string][] = [
 ];
 const SYSTEM_VIEWS: [SystemView, string][] = [
   ["power", "Power plans"],
+  ["modes", "Power modes"],
   ["dns", "DNS servers"],
   ["updates", "Windows Update"],
   ["features", "Windows features"],
@@ -658,7 +661,7 @@ export function afterUndo(area: ChangeArea | null) {
 
 // ---------------------------------------------------------------- System tab
 
-export const loadPower = () => loadInto("power", api.powerPlans);
+export const loadPower = () => loadInto("power", api.power);
 export const loadDns = () => loadInto("dns", api.dns);
 export const loadPanels = () => loadInto("panels", api.panels);
 
@@ -735,6 +738,8 @@ async function changePower(change: () => Promise<number | null>, done: string) {
 }
 
 export const setPowerPlan = (p: PowerPlan) => changePower(() => api.setPowerPlan(p.id), `Now using the ${p.name} power plan.`);
+export const setPowerMode = (m: PowerMode, pluggedIn: boolean, onBattery: boolean) =>
+  changePower(() => api.setPowerMode(m.id, pluggedIn, onBattery), `Power mode${pluggedIn && onBattery ? "" : pluggedIn ? " when plugged in" : " on battery"}: ${m.name}.`);
 export const addPowerPlan = (p: PowerPlan) => changePower(() => api.addPowerPlan(p.id), `Added the ${p.name} power plan. Select it and click Use this plan to switch to it.`);
 
 /** Set an adapter's DNS servers. Throws when Windows or Sift refuses, for the dialog to show. */

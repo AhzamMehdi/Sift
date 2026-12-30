@@ -251,13 +251,16 @@ cargo test tweaks::tests::this_pc -- --ignored --nocapture
 
 ## System
 
-The System tab has six sub tabs:
+The System tab has seven sub tabs:
 
 - **Power plans** (`src-tauri/src/power.rs`): the plans on this PC and the one in use, with
   **Use this plan** to switch. High performance, Ultimate Performance and Power saver are
   shown as "Not added" when the PC doesn't list them; **Add this plan** copies Windows' own
   definition. Undo of a switch goes back to the plan used before. Undo of an addition deletes
-  the copy (Sift never deletes any other plan), unless it's in use.
+  the copy (Sift never deletes any other plan), unless it's in use. On PCs with Modern Standby
+  Windows hides such copies, so there Sift copies Balanced and writes the plan's settings into it.
+- **Power modes** (`src-tauri/src/power.rs`): on PCs with Modern Standby, Windows' Best power
+  efficiency, Balanced and Best performance, set for plugged in, battery or both, with Undo.
 - **DNS servers** (`src-tauri/src/dns.rs`): for each Ethernet and Wi-Fi adapter, the servers in
   use and whether they come from the network or are set on the adapter. **Change DNS** picks
   a public service (Cloudflare, Google, Quad9, OpenDNS, AdGuard), your own addresses, or the

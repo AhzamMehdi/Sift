@@ -585,6 +585,22 @@ export interface PowerPlan {
   added: boolean;
 }
 
+/** A power mode, on PCs that have them instead of several plans (src-tauri/src/power.rs). */
+export interface PowerMode {
+  id: string;
+  name: string;
+  description: string;
+  /** Used when the PC is plugged in. */
+  pluggedIn: boolean;
+  onBattery: boolean;
+}
+
+export interface PowerInfo {
+  plans: PowerPlan[];
+  /** Null on a PC that uses power plans. */
+  modes: PowerMode[] | null;
+}
+
 /** A network adapter's DNS servers (src-tauri/src/dns.rs). */
 export interface DnsAdapter {
   id: string;

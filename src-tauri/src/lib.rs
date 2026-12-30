@@ -182,6 +182,8 @@ pub fn run() {
             cmd_removal::list_power_plans,
             cmd_removal::set_power_plan,
             cmd_removal::add_power_plan,
+            cmd_removal::list_power_modes,
+            cmd_removal::set_power_mode,
             cmd_removal::list_dns,
             cmd_removal::set_dns,
             cmd_removal::get_update_settings,

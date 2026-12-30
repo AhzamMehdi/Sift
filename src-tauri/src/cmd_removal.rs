@@ -35,7 +35,7 @@ use crate::features::{self, FeatureItem, FeatureReport};
 use crate::jobs::JobProgress;
 use crate::leftovers::tracking::{self, RecordedInstall, TrackResult};
 use crate::leftovers::{self, LeftoverRemoval, LeftoverScan, UninstalledApp};
-use crate::power::{self, PowerPlan};
+use crate::power::{self, PowerMode, PowerPlan};
 use crate::removal::{self, LogEntry, RemovalMode, RemovalPlan, RemovalReport};
 use crate::phone;
 use crate::repair::{self, RepairItem, RepairReport};
@@ -326,6 +326,24 @@ pub async fn set_power_plan(state: State<'_, AppState>, id: String) -> AppResult
             _ => String::new(),
         };
         Ok(record_system(&db_path, &title, change.as_slice()))
+    })
+    .await
+}
+
+/// The power modes, or None on a PC that uses power plans instead.
+#[tauri::command]
+pub async fn list_power_modes() -> AppResult<Option<Vec<PowerMode>>> {
+    blocking(power::modes).await
+}
+
+/// Use a power mode when plugged in, on battery, or both.
+#[tauri::command]
+pub async fn set_power_mode(state: State<'_, AppState>, id: String, plugged_in: bool, on_battery: bool) -> AppResult<Option<i64>> {
+    let db_path = state.db_path.clone();
+    let _guard = busy_guard(&state)?;
+    blocking(move || {
+        let changes = power::set_mode(&id, plugged_in, on_battery)?;
+        Ok(record_system(&db_path, &format!("Power mode: {}", power::mode_name(&id)), &changes))
     })
     .await
 }

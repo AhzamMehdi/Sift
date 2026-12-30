@@ -70,9 +70,11 @@ pub struct PanelItem {
     pub path: String,
 }
 
-/// Windows Update in Settings: a page rather than a file, so it isn't in the list.
+/// Windows Update and the power mode in Settings: pages rather than files, so they aren't in the list.
 #[cfg(windows)]
 const WINDOWS_UPDATE: &str = "windows-update";
+#[cfg(windows)]
+const POWER_MODE: &str = "power-mode";
 
 fn windows_dir() -> std::path::PathBuf {
     std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()).into()
@@ -92,6 +94,9 @@ pub fn list() -> Vec<PanelItem> {
 pub fn open(id: &str) -> AppResult<()> {
     if id == WINDOWS_UPDATE {
         return start("ms-settings:windowsupdate", "");
+    }
+    if id == POWER_MODE {
+        return start("ms-settings:powersleep", "");
     }
     let item = list().into_iter().find(|p| p.id == id).ok_or_else(|| AppError::InvalidInput("This PC doesn't have that Windows tool.".into()))?;
     let (file, args) = if item.path.to_ascii_lowercase().ends_with(".cpl") {

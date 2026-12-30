@@ -6,6 +6,11 @@
 //! fixed id of its own, so it can tell later that the plan was added; plan names are
 //! translated by Windows and can't be used for that. Both changes go in the change history:
 //! undoing a switch goes back to the plan used before, undoing an addition deletes the copy.
+//!
+//! PCs with Modern Standby are the exception: Windows accepts such a copy there but keeps it
+//! hidden, and lists only plans based on Balanced. So Sift copies Balanced and writes the other
+//! plan's settings into the copy. Those PCs also have power modes (`MODES`): one for when the
+//! PC is plugged in and one for battery, the same setting as in Windows' Settings.
 
 use serde::{Deserialize, Serialize};
 
@@ -60,6 +65,42 @@ pub const TEMPLATES: [Template; 3] = [
     },
 ];
 
+/// A power mode Windows supports (GUID_POWER_MODE_* in winnt.h).
+pub struct Mode {
+    id: u128,
+    name: &'static str,
+    description: &'static str,
+}
+
+pub const MODES: [Mode; 3] = [
+    Mode {
+        id: 0x961cc777_2547_4f9d_8174_7d86181b8a7a,
+        name: "Best power efficiency",
+        description: "Saves energy by slowing the PC down where it can. Quieter, cooler and longer on battery.",
+    },
+    Mode { id: 0, name: "Balanced", description: "Speeds up when there's work to do and saves energy the rest of the time." },
+    Mode {
+        id: 0xded574b5_45a0_4f42_8737_46345c09c238,
+        name: "Best performance",
+        description: "Favors speed over saving energy. The PC may run warmer and louder, and drain a battery sooner.",
+    },
+];
+
+/// A power mode and when it's in use.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PowerMode {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub plugged_in: bool,
+    pub on_battery: bool,
+}
+
+pub fn mode_name(id: &str) -> &str {
+    MODES.iter().find(|m| guid_text(m.id) == id).map_or("Another mode", |m| m.name)
+}
+
 /// A GUID in its usual text form, lowercase without braces.
 pub fn guid_text(id: u128) -> String {
     let h = format!("{id:032x}");
@@ -97,9 +138,11 @@ mod win {
     use std::ptr::{null, null_mut};
 
     use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS, LocalFree};
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     use windows_sys::Win32::System::Power::{
-        ACCESS_SCHEME, PowerDeleteScheme, PowerDuplicateScheme, PowerEnumerate, PowerGetActiveScheme, PowerReadDescription,
-        PowerReadFriendlyName, PowerSetActiveScheme,
+        ACCESS_INDIVIDUAL_SETTING, ACCESS_SCHEME, ACCESS_SUBGROUP, GetPwrCapabilities, PowerDeleteScheme, PowerDuplicateScheme, PowerEnumerate, PowerGetActiveScheme, PowerReadDescription,
+        PowerReadACValueIndex, PowerReadDCValueIndex, PowerReadFriendlyName, PowerSetActiveScheme, PowerWriteACValueIndex,
+        PowerWriteDCValueIndex, PowerWriteDescription, PowerWriteFriendlyName, SYSTEM_POWER_CAPABILITIES,
     };
     use windows_sys::core::GUID;
 
@@ -161,6 +204,238 @@ mod win {
         // SAFETY: allocated by PowerGetActiveScheme with LocalAlloc.
         unsafe { LocalFree(p.cast()) };
         Ok(id)
+    }
+
+    /// Whether the PC sleeps with Modern Standby (S0 low power idle). False if Windows won't say.
+    fn modern_standby() -> bool {
+        // SAFETY: a plain struct of integers and flags, for which all zeros is valid.
+        let mut caps: SYSTEM_POWER_CAPABILITIES = unsafe { std::mem::zeroed() };
+        // SAFETY: a valid out pointer.
+        let ok = unsafe { GetPwrCapabilities(&mut caps) };
+        ok && caps.AoAc
+    }
+
+    const BALANCED: u128 = 0x381b4222_f694_41f0_9685_ff5bb260df2e;
+    /// Holds a template's settings while they are read; never left behind.
+    const SCRATCH: u128 = 0x51f700ff_7c1e_4b0e_9d3a_5e1f7a2c00ff;
+    /// The settings that belong to no group.
+    const NO_SUBGROUP: u128 = 0xfea3413e_7e05_4911_9a71_700331f1c294;
+    /// Not copied: the kind of plan, which Windows hides the copy for, and whether waking the
+    /// PC asks for a password.
+    const NOT_COPIED: [u128; 2] = [0x245d8541_3943_4422_b025_13a784f679b7, 0x0e796bdb_100d_47d6_a2d5_f7d2daa51f51];
+
+    /// Delete a copy only Sift uses. Best effort: there may be none.
+    fn delete_copy(id: u128) {
+        let g = GUID::from_u128(id);
+        // SAFETY: a valid GUID.
+        unsafe { PowerDeleteScheme(null_mut(), &g) };
+    }
+
+    fn duplicate(source: u128, copy: u128) -> u32 {
+        let source = GUID::from_u128(source);
+        let mut copy = GUID::from_u128(copy);
+        let mut dest: *mut GUID = &mut copy;
+        // SAFETY: both point to valid GUIDs. A non-null destination is used as the new id.
+        unsafe { PowerDuplicateScheme(null_mut(), &source, &mut dest) }
+    }
+
+    /// Every setting Balanced has, as (group, setting).
+    fn settings() -> Vec<(u128, u128)> {
+        let scheme = GUID::from_u128(BALANCED);
+        let each = |group: Option<u128>| {
+            let group = group.map(GUID::from_u128);
+            let access = if group.is_some() { ACCESS_INDIVIDUAL_SETTING } else { ACCESS_SUBGROUP };
+            let mut out = Vec::new();
+            for index in 0..1024 {
+                let mut g = GUID::from_u128(0);
+                let mut size = size_of::<GUID>() as u32;
+                let group = group.as_ref().map_or(null(), |g| g as *const GUID);
+                // SAFETY: the buffer is a GUID of the size passed; `group` is null or valid.
+                if unsafe { PowerEnumerate(null_mut(), &scheme, group, access, index, (&raw mut g).cast(), &mut size) } != ERROR_SUCCESS {
+                    break;
+                }
+                out.push(to_u128(&g));
+            }
+            out
+        };
+        let mut groups = each(None);
+        if !groups.contains(&NO_SUBGROUP) {
+            groups.push(NO_SUBGROUP);
+        }
+        groups.into_iter().flat_map(|group| each(Some(group)).into_iter().map(move |s| (group, s))).collect()
+    }
+
+    /// A setting's values when plugged in and on battery. None if the plan doesn't have it.
+    pub(super) fn values(plan: u128, (group, setting): (u128, u128)) -> Option<(u32, u32)> {
+        let (p, g, s) = (GUID::from_u128(plan), GUID::from_u128(group), GUID::from_u128(setting));
+        let (mut ac, mut dc) = (0, 0);
+        // SAFETY: valid GUIDs and out pointers.
+        let ok = unsafe {
+            PowerReadACValueIndex(null_mut(), &p, &g, &s, &mut ac) == ERROR_SUCCESS && PowerReadDCValueIndex(null_mut(), &p, &g, &s, &mut dc) == ERROR_SUCCESS
+        };
+        ok.then_some((ac, dc))
+    }
+
+    /// The settings a plan has different from Balanced.
+    pub(super) fn differences(plan: u128) -> Vec<((u128, u128), (u32, u32))> {
+        settings()
+            .into_iter()
+            .filter(|(_, s)| !NOT_COPIED.contains(s))
+            .filter_map(|at| Some((at, values(plan, at)?)))
+            .filter(|&(at, v)| values(BALANCED, at) != Some(v))
+            .collect()
+    }
+
+    fn write_values(plan: u128, (group, setting): (u128, u128), (ac, dc): (u32, u32)) -> u32 {
+        let (p, g, s) = (GUID::from_u128(plan), GUID::from_u128(group), GUID::from_u128(setting));
+        // SAFETY: valid GUIDs.
+        unsafe {
+            match PowerWriteACValueIndex(null_mut(), &p, &g, &s, ac) {
+                ERROR_SUCCESS => PowerWriteDCValueIndex(null_mut(), &p, &g, &s, dc),
+                code => code,
+            }
+        }
+    }
+
+    /// Modern Standby: make `t.copy` a copy of Balanced with the template's settings.
+    fn build_on_balanced(t: &Template) -> AppResult<()> {
+        let missing = || AppError::InvalidInput(format!("This edition of Windows doesn't come with {}.", t.name));
+        delete_copy(SCRATCH);
+        let rc = duplicate(t.source, SCRATCH);
+        let (changes, label) = (differences(SCRATCH), name(SCRATCH));
+        delete_copy(SCRATCH);
+        match rc {
+            ERROR_SUCCESS if changes.is_empty() => return Err(missing()),
+            ERROR_SUCCESS => {}
+            ERROR_FILE_NOT_FOUND => return Err(missing()),
+            code => return Err(failed("add the power plan", code)),
+        }
+        let build = || {
+            let mut rc = duplicate(BALANCED, t.copy);
+            for (at, v) in &changes {
+                if rc == ERROR_SUCCESS {
+                    rc = write_values(t.copy, *at, *v);
+                }
+            }
+            let g = GUID::from_u128(t.copy);
+            let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain([0]).collect() };
+            let (label, about) = (wide(label.as_deref().unwrap_or(t.name)), wide(t.description));
+            if rc == ERROR_SUCCESS {
+                // SAFETY: null-terminated text, with its size in bytes.
+                rc = unsafe { PowerWriteFriendlyName(null_mut(), &g, null(), null(), label.as_ptr().cast(), (label.len() * 2) as u32) };
+            }
+            if rc == ERROR_SUCCESS {
+                // SAFETY: as above.
+                rc = unsafe { PowerWriteDescription(null_mut(), &g, null(), null(), about.as_ptr().cast(), (about.len() * 2) as u32) };
+            }
+            rc
+        };
+        match build() {
+            ERROR_SUCCESS => Ok(()),
+            code => {
+                delete_copy(t.copy);
+                Err(failed("add the power plan", code))
+            }
+        }
+    }
+
+    type GetMode = unsafe extern "system" fn(*mut GUID) -> u32;
+    type SetMode = unsafe extern "system" fn(*const GUID) -> u32;
+
+    /// Looked up when needed: older versions of Windows don't have the power mode functions,
+    /// and linking to them would stop Sift from starting there.
+    fn mode_function(name: &std::ffi::CStr) -> Option<unsafe extern "system" fn() -> isize> {
+        let dll: Vec<u16> = "powrprof.dll".encode_utf16().chain([0]).collect();
+        // SAFETY: both names end in a null; powrprof.dll is loaded (PowerEnumerate comes from it).
+        unsafe {
+            let module = GetModuleHandleW(dll.as_ptr());
+            if module.is_null() { None } else { GetProcAddress(module, name.as_ptr().cast()) }
+        }
+    }
+
+    fn no_modes() -> AppError {
+        AppError::InvalidInput("This version of Windows doesn't let Sift change the power mode.".into())
+    }
+
+    /// The mode chosen for battery, or for when the PC is plugged in.
+    pub fn mode(battery: bool) -> AppResult<String> {
+        let name = if battery { c"PowerGetUserConfiguredDCPowerMode" } else { c"PowerGetUserConfiguredACPowerMode" };
+        let f = mode_function(name).ok_or_else(no_modes)?;
+        // SAFETY: the documented signature of both functions (powrprof.h).
+        let get = unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, GetMode>(f) };
+        let mut g = GUID::from_u128(0);
+        // SAFETY: a valid out pointer.
+        match unsafe { get(&mut g) } {
+            ERROR_SUCCESS => Ok(guid_text(to_u128(&g))),
+            code => Err(failed("read the power mode", code)),
+        }
+    }
+
+    /// Choose a mode, without recording it.
+    pub fn write_mode(battery: bool, id: &str) -> AppResult<()> {
+        let g = GUID::from_u128(parse_guid(id).ok_or_else(|| bad_id(id))?);
+        let name = if battery { c"PowerSetUserConfiguredDCPowerMode" } else { c"PowerSetUserConfiguredACPowerMode" };
+        let f = mode_function(name).ok_or_else(no_modes)?;
+        // SAFETY: the documented signature of both functions (powrprof.h).
+        let set = unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, SetMode>(f) };
+        // SAFETY: a valid GUID.
+        let rc = unsafe { set(&g) };
+        if rc != ERROR_SUCCESS {
+            return Err(failed("change the power mode", rc));
+        }
+        // A policy can refuse without an error.
+        if mode(battery)? != id.to_ascii_lowercase() {
+            return Err(AppError::InvalidInput("Windows kept the power mode it was using. Your organization may manage it on this PC.".into()));
+        }
+        Ok(())
+    }
+
+    /// The power modes, or None on a PC that uses power plans (or a Windows without modes).
+    pub fn modes() -> AppResult<Option<Vec<PowerMode>>> {
+        if !modern_standby() || mode_function(c"PowerSetUserConfiguredACPowerMode").is_none() {
+            return Ok(None);
+        }
+        let (ac, dc) = (mode(false)?, mode(true)?);
+        Ok(Some(
+            MODES
+                .iter()
+                .map(|m| {
+                    let id = guid_text(m.id);
+                    PowerMode { plugged_in: id == ac, on_battery: id == dc, id, name: m.name.into(), description: m.description.into() }
+                })
+                .collect(),
+        ))
+    }
+
+    /// Use a mode when plugged in, on battery, or both. Returns what changed.
+    pub fn set_mode(id: &str, plugged_in: bool, on_battery: bool) -> AppResult<Vec<Change>> {
+        let id = MODES.iter().map(|m| guid_text(m.id)).find(|m| m == id).ok_or_else(|| AppError::InvalidInput("There's no such power mode.".into()))?;
+        let mut done: Vec<Change> = Vec::new();
+        for battery in [(false, plugged_in), (true, on_battery)].into_iter().filter(|(_, wanted)| *wanted).map(|(battery, _)| battery) {
+            let result = mode(battery).and_then(|before| {
+                if before == id {
+                    return Ok(None);
+                }
+                write_mode(battery, &id)?;
+                Ok(Some(Change::PowerMode { battery, before, after: id.clone() }))
+            });
+            match result {
+                Ok(change) => done.extend(change),
+                Err(e) => {
+                    // Both or neither: put back the one already changed.
+                    for c in &done {
+                        if let Change::PowerMode { battery, before, .. } = c {
+                            let _ = write_mode(*battery, before);
+                        }
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        if !done.is_empty() {
+            tracing::info!(mode = mode_name(&id), plugged_in, on_battery, "power mode changed");
+        }
+        Ok(done)
     }
 
     fn ids() -> AppResult<Vec<u128>> {
@@ -239,18 +514,19 @@ mod win {
         if ids()?.iter().any(|&p| p == t.source || p == t.copy) {
             return Err(AppError::InvalidInput(format!("{} is already on this PC.", t.name)));
         }
-        let source = GUID::from_u128(t.source);
-        let mut copy = GUID::from_u128(t.copy);
-        let mut dest: *mut GUID = &mut copy;
-        // SAFETY: both point to valid GUIDs. A non-null destination is used as the new id.
-        let rc = unsafe { PowerDuplicateScheme(null_mut(), &source, &mut dest) };
-        if rc != ERROR_SUCCESS {
-            return Err(match rc {
-                ERROR_FILE_NOT_FOUND => AppError::InvalidInput(format!("This edition of Windows doesn't come with {}.", t.name)),
-                code => failed("add the power plan", code),
-            });
+        // Clears a hidden one an earlier version of Sift left, which would make adding fail.
+        delete_copy(t.copy);
+        if modern_standby() {
+            build_on_balanced(t)?;
+        } else {
+            match duplicate(t.source, t.copy) {
+                ERROR_SUCCESS => {}
+                ERROR_FILE_NOT_FOUND => return Err(AppError::InvalidInput(format!("This edition of Windows doesn't come with {}.", t.name))),
+                code => return Err(failed("add the power plan", code)),
+            }
         }
         if !ids()?.contains(&t.copy) {
+            delete_copy(t.copy);
             return Err(AppError::InvalidInput(format!("Windows didn't keep {}. This PC may only support Balanced.", t.name)));
         }
         tracing::info!(plan = t.name, "power plan added");
@@ -277,7 +553,7 @@ mod win {
 }
 
 #[cfg(windows)]
-pub use win::{activate, active_id, add, exists, list, remove_added};
+pub use win::{activate, active_id, add, exists, list, mode, modes, remove_added, set_mode, write_mode};
 
 #[cfg(not(windows))]
 mod other {
@@ -295,10 +571,16 @@ mod other {
     pub fn add(_: &str) -> AppResult<Change> {
         only_windows()
     }
+    pub fn modes() -> AppResult<Option<Vec<PowerMode>>> {
+        only_windows()
+    }
+    pub fn set_mode(_: &str, _: bool, _: bool) -> AppResult<Vec<Change>> {
+        only_windows()
+    }
 }
 
 #[cfg(not(windows))]
-pub use other::{activate, add, list};
+pub use other::{activate, add, list, modes, set_mode};
 
 #[cfg(test)]
 mod tests {
@@ -325,6 +607,64 @@ mod tests {
         let all = with_templates(vec![plan(TEMPLATES[0].source), plan(TEMPLATES[2].copy)]);
         let missing: Vec<_> = all.iter().filter(|p| !p.added).map(|p| p.name.as_str()).collect();
         assert_eq!(missing, ["Ultimate Performance"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reads_this_pcs_modes() {
+        if let Some(modes) = modes().unwrap() {
+            assert_eq!(modes.len(), 3);
+            assert!(modes.iter().filter(|m| m.plugged_in).count() <= 1);
+            // Choosing the mode already in use changes nothing.
+            if let Some(m) = modes.iter().find(|m| m.plugged_in) {
+                assert!(set_mode(&m.id, true, false).unwrap().is_empty());
+            }
+        }
+        assert!(set_mode("381b4222-f694-41f0-9685-ff5bb260df2e", true, true).is_err());
+    }
+
+    /// Changes the PC's power mode for a moment: cargo test switches_modes -- --ignored
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn switches_modes_and_back() {
+        let start = (mode(false).unwrap(), mode(true).unwrap());
+        let mut results = Vec::new();
+        for m in &MODES {
+            let id = guid_text(m.id);
+            let set = set_mode(&id, true, true);
+            results.push((m.name, set.is_ok(), mode(false).unwrap() == id, mode(true).unwrap() == id));
+        }
+        write_mode(false, &start.0).unwrap();
+        write_mode(true, &start.1).unwrap();
+        println!("{results:?}");
+        assert!(results.iter().all(|r| r.1 && r.2 && r.3), "{results:?}");
+        assert_eq!((mode(false).unwrap(), mode(true).unwrap()), start);
+    }
+
+    /// Adds, uses and removes each missing plan: cargo test uses_every_plan -- --ignored
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn uses_every_plan_and_goes_back() {
+        let (start, before) = (active_id().unwrap(), list().unwrap().len());
+        let mut results = Vec::new();
+        for t in &TEMPLATES {
+            if exists(&guid_text(t.copy)).unwrap() || exists(&guid_text(t.source)).unwrap() {
+                continue;
+            }
+            let id = guid_text(t.copy);
+            let added = add(&guid_text(t.source)).map(|_| ()).map_err(|e| format!("{e:?}"));
+            let settings = win::differences(t.copy).len();
+            let used = activate(&id).map(|_| active_id().unwrap() == id).map_err(|e| format!("{e:?}"));
+            let modes = (mode(false), mode(true));
+            activate(&start).unwrap();
+            let removed = remove_added(&id).is_ok() && !exists(&id).unwrap();
+            println!("{}: added {added:?}, {settings} settings, used {used:?}, modes {modes:?}, removed {removed}", t.name);
+            results.push(added.is_ok() && settings > 0 && used == Ok(true) && removed);
+        }
+        assert_eq!((active_id().unwrap(), list().unwrap().len()), (start, before));
+        assert!(results.iter().all(|r| *r));
     }
 
     #[cfg(windows)]

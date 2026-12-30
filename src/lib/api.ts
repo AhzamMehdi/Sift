@@ -28,6 +28,8 @@ import type {
   UpdateSettings,
   RepairItem,
   RepairReport,
+  PowerInfo,
+  PowerMode,
   PowerPlan,
   TrayAction,
   Category,
@@ -189,7 +191,11 @@ export const api = {
   applyTweaks: (choices: TweakChoice[], acknowledgeReview: boolean, restorePoint: boolean) =>
     invoke<TweakApplyReport>("apply_tweaks", { choices, acknowledgeReview, restorePoint }),
   // System tab. The changes return their change history id (null when nothing needed changing).
-  powerPlans: () => invoke<PowerPlan[]>("list_power_plans"),
+  power: async (): Promise<PowerInfo> => {
+    const [plans, modes] = await Promise.all([invoke<PowerPlan[]>("list_power_plans"), invoke<PowerMode[] | null>("list_power_modes")]);
+    return { plans, modes };
+  },
+  setPowerMode: (id: string, pluggedIn: boolean, onBattery: boolean) => invoke<number | null>("set_power_mode", { id, pluggedIn, onBattery }),
   setPowerPlan: (id: string) => invoke<number | null>("set_power_plan", { id }),
   addPowerPlan: (id: string) => invoke<number | null>("add_power_plan", { id }),
   dns: () => invoke<DnsInfo>("list_dns"),
