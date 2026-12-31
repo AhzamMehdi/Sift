@@ -1,4 +1,4 @@
-//! The only commands that change anything on the PC:
+//! The only commands that change anything on the PC, besides PC Setup's (`cmd_setup`):
 //! - safe removal of items from a saved scan (`removal` re-plans and re-checks everything
 //!   from entry ids);
 //! - junk cleaning of the categories the Junk Cleaner measures (`clean` derives the
@@ -301,7 +301,7 @@ fn record_system(db_path: &std::path::Path, title: &str, changes: &[Change]) -> 
         .ok()
 }
 
-fn busy_guard(state: &AppState) -> AppResult<BusyGuard> {
+pub(crate) fn busy_guard(state: &AppState) -> AppResult<BusyGuard> {
     let busy = state.removal_busy.clone();
     if busy.swap(true, Ordering::SeqCst) {
         return Err(AppError::InvalidInput("Sift is already changing something. Wait for it to finish.".into()));
@@ -408,7 +408,7 @@ pub async fn set_update_mode(state: State<'_, AppState>, mode: Mode, acknowledge
 }
 
 /// One Windows tool at a time: DISM and sfc refuse to run side by side.
-fn tool_guard(state: &AppState) -> AppResult<BusyGuard> {
+pub(crate) fn tool_guard(state: &AppState) -> AppResult<BusyGuard> {
     let busy = state.tool_busy.clone();
     if busy.swap(true, Ordering::SeqCst) {
         return Err(AppError::InvalidInput("Sift is already running a Windows tool. Wait for it to finish.".into()));
@@ -710,7 +710,7 @@ pub async fn remove_leftovers(
     }
 }
 
-struct BusyGuard(Arc<AtomicBool>);
+pub(crate) struct BusyGuard(Arc<AtomicBool>);
 
 impl Drop for BusyGuard {
     fn drop(&mut self) {

@@ -98,7 +98,7 @@ pub fn app_ready(window: WebviewWindow) -> AppResult<()> {
 /// File > Exit.
 #[tauri::command]
 pub fn quit_app(app: AppHandle) {
-    app.exit(0);
+    crate::closing::quit(&app);
 }
 
 /// Delete all saved scan results (Sift's own data; the user's files are untouched).

@@ -1,4 +1,5 @@
-//! Lets Sift's installer close Sift, so an update doesn't need the user to exit it first.
+//! Closing Sift: for the user (`quit`), and for Sift's installer, so an update doesn't need
+//! the user to exit it first. Neither closes it in the middle of a change without a word.
 //!
 //! Sift runs as administrator and its installer doesn't, so Windows won't let the installer
 //! close it. Instead Sift waits on a named event, which the installer signals
@@ -8,10 +9,16 @@
 //! The event accepts a signal from normal programs of whoever is signed in, and not from
 //! sandboxed ones (browser pages and the like). A signal can only ask Sift to close.
 
+use std::sync::Mutex;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::commands::AppState;
+
 #[cfg(windows)]
 mod win {
-    use std::sync::atomic::Ordering;
-
     use tauri::{AppHandle, Emitter, Manager};
     use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, LocalFree, HANDLE, WAIT_OBJECT_0};
     use windows_sys::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
@@ -81,10 +88,10 @@ mod win {
         let spawned = std::thread::Builder::new().name("sift-close".into()).spawn(move || {
             while event.wait(INFINITE) {
                 let state = app.state::<AppState>();
-                if state.removal_busy.load(Ordering::SeqCst) || state.tool_busy.load(Ordering::SeqCst) {
+                if super::changing(&state) {
                     tracing::info!("the installer asked Sift to close; not while something is being changed");
                     crate::cmd_system::bring_to_front(&app);
-                    let _ = app.emit_to("main", super::REFUSED_EVENT, ());
+                    let _ = app.emit_to("main", super::REFUSED_EVENT, "installer");
                 } else {
                     tracing::info!("closing for the installer");
                     app.exit(0);
@@ -138,6 +145,42 @@ mod win {
 /// Sent to the window when the installer asked and Sift is in the middle of a change.
 #[cfg(windows)]
 const REFUSED_EVENT: &str = "close-refused";
+
+/// How long after a refusal asking again closes Sift anyway.
+const INSIST: Duration = Duration::from_secs(10);
+
+/// Is Sift deleting something or running a Windows tool, an installer or an update?
+fn changing(state: &AppState) -> bool {
+    state.removal_busy.load(Ordering::SeqCst) || state.tool_busy.load(Ordering::SeqCst)
+}
+
+/// Exit because the user asked to. In the middle of a change the first request is refused
+/// and explained; a second one soon after is obeyed, so nothing stuck can keep Sift open.
+pub fn quit(app: &AppHandle) {
+    static REFUSED: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut refused = REFUSED.lock().unwrap_or_else(|e| e.into_inner());
+    if changing(&app.state::<AppState>()) && !insisted(*refused, Instant::now()) {
+        tracing::info!("asked to exit while something is being changed");
+        *refused = Some(Instant::now());
+        crate::cmd_system::bring_to_front(app);
+        let _ = app.emit_to("main", REFUSED_EVENT, "user");
+        return;
+    }
+    app.exit(0);
+}
+
+fn insisted(refused: Option<Instant>, now: Instant) -> bool {
+    refused.is_some_and(|at| now.duration_since(at) < INSIST)
+}
+
+#[cfg(test)]
+#[test]
+fn asking_again_soon_closes() {
+    let now = Instant::now();
+    assert!(!insisted(None, now));
+    assert!(insisted(Some(now), now + Duration::from_secs(3)));
+    assert!(!insisted(Some(now), now + Duration::from_secs(11)));
+}
 
 /// Start listening for the installer. Called from the setup hook.
 #[cfg(windows)]

@@ -3,6 +3,7 @@
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { G, Glyph } from "./Glyph";
+import { menuGlyph } from "./glyphMaps";
 import { setState, useApp } from "../lib/store";
 
 export type MenuItem =
@@ -11,6 +12,8 @@ export type MenuItem =
       separator?: false;
       /** Use & before the access key, e.g. "E&xit". */
       label: string;
+      /** Its icon, if not the usual one for the label (glyphMaps.ts). A check mark replaces it. */
+      glyph?: string;
       shortcut?: string;
       onClick?: () => void;
       disabled?: boolean;
@@ -41,6 +44,11 @@ const accessKey = (label: string) => {
   return i >= 0 ? label[i + 1]?.toLowerCase() : undefined;
 };
 const plain = (label: string) => label.replace("&", "");
+
+function MenuGlyph({ item }: { item: Actionable }) {
+  const g = item.glyph ?? menuGlyph(item.label);
+  return g ? <Glyph g={g} size={14} style={{ color: item.disabled ? undefined : "var(--text-2)" }} /> : null;
+}
 
 interface PopupProps {
   items: MenuItem[];
@@ -175,6 +183,7 @@ export function MenuPopup({ items, x, y, onClose, onLeft, onRight, flipX, autoFo
               onClick={() => activate(i)}
             >
               <span className="flex justify-center">
+                {!it.checked && <MenuGlyph item={it} />}
                 {it.checked && <Glyph g={it.radio ? "" : G.check} size={it.radio ? 6 : 12} />}
               </span>
               <span>

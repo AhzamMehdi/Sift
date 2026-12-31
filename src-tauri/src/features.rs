@@ -214,74 +214,21 @@ pub fn set(id: &str, on: bool, acknowledge: bool, on_progress: &mut dyn FnMut(Jo
 
 #[cfg(windows)]
 mod win {
-    use windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoUninitialize, EOAC_NONE,
-        RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
-    };
-    use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
-    use windows::Win32::System::Variant::VARIANT;
-    use windows::Win32::System::Wmi::{
-        IWbemClassObject, IWbemLocator, WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_S_TIMEDOUT, WbemLocator,
-    };
-    use windows::core::{BSTR, PCWSTR, w};
-
     use super::*;
-
-    struct Com(bool);
-    impl Drop for Com {
-        fn drop(&mut self) {
-            if self.0 {
-                // SAFETY: balances the successful CoInitializeEx in `states`.
-                unsafe { CoUninitialize() };
-            }
-        }
-    }
-
-    fn failed(e: windows::core::Error) -> AppError {
-        AppError::Internal(format!("Windows couldn't list its features ({}).", e.message()))
-    }
-
-    fn property(o: &IWbemClassObject, name: PCWSTR) -> windows::core::Result<VARIANT> {
-        let mut v = VARIANT::default();
-        // SAFETY: a valid name and out pointer.
-        unsafe { o.Get(name, 0, &mut v, None, None)? };
-        Ok(v)
-    }
+    use crate::wmi::{self, Failure};
 
     fn states() -> AppResult<Vec<(String, i32)>> {
-        // SAFETY: COM is initialised for this thread, and released after every object below
-        // (they drop first). All pointers passed are valid for their calls.
-        unsafe {
-            let _com = Com(CoInitializeEx(None, COINIT_MULTITHREADED).is_ok());
-            let locator: IWbemLocator = CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER).map_err(failed)?;
-            let none = BSTR::new();
-            let services = locator.ConnectServer(&BSTR::from(r"ROOT\CIMV2"), &none, &none, &none, 0, &none, None).map_err(failed)?;
-            CoSetProxyBlanket(&services, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, None, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, None, EOAC_NONE)
-                .map_err(failed)?;
-            let rows = services
-                .ExecQuery(
-                    &BSTR::from("WQL"),
-                    &BSTR::from("SELECT Name, InstallState FROM Win32_OptionalFeature"),
-                    WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,
-                    None,
-                )
-                .map_err(failed)?;
-            let mut out = Vec::new();
-            loop {
-                let mut row = [None];
-                let mut n = 0u32;
-                let hr = rows.Next(60_000, &mut row, &mut n);
-                if hr.0 == WBEM_S_TIMEDOUT.0 {
-                    return Err(AppError::Internal("Windows took too long to list its features. Try Refresh.".into()));
-                }
-                hr.ok().map_err(failed)?;
-                let [Some(o)] = row else { break };
-                let name = BSTR::try_from(&property(&o, w!("Name")).map_err(failed)?).map_err(failed)?.to_string();
-                let state = i32::try_from(&property(&o, w!("InstallState")).map_err(failed)?).map_err(failed)?;
-                out.push((name, state));
-            }
-            Ok(out)
-        }
+        let rows = wmi::query("SELECT Name, InstallState FROM Win32_OptionalFeature", &["Name", "InstallState"]).map_err(|e| match e {
+            Failure::TimedOut => AppError::Internal("Windows took too long to list its features. Try Refresh.".into()),
+            Failure::Windows(why) => AppError::Internal(format!("Windows couldn't list its features ({why}).")),
+        })?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|mut r| {
+                let state = r.pop()??.parse().ok()?;
+                Some((r.pop()??, state))
+            })
+            .collect())
     }
 
     pub fn list() -> AppResult<Vec<FeatureItem>> {

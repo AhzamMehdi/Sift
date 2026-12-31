@@ -26,6 +26,11 @@ import type {
   FeatureItem,
   UpdateMode,
   UpdateSettings,
+  UpdateItem,
+  DriverList,
+  DriverBackup,
+  AppsReport,
+  BloatItem,
   RepairItem,
   RepairReport,
   PowerInfo,
@@ -210,6 +215,20 @@ export const api = {
     invoke<RepairReport>("run_repair", { id, acknowledge, onProgress: percentChannel(onProgress) }),
   panels: () => invoke<PanelItem[]>("list_panels"),
   openPanel: (id: string) => invoke<void>("open_panel", { id }),
+  // PC Setup (src-tauri/src/cmd_setup.rs). checkUpdates, checkApps and the installs go online.
+  checkUpdates: () => invoke<UpdateItem[]>("check_updates"),
+  installWindowsUpdate: (id: string, onProgress: (percent: number) => void) =>
+    invoke<{ restart: boolean }>("install_windows_update", { id, onProgress: percentChannel(onProgress) }),
+  cancelWindowsUpdate: () => invoke<void>("cancel_windows_update"),
+  drivers: () => invoke<DriverList>("list_drivers"),
+  backupDrivers: (onProgress: (percent: number) => void) => invoke<DriverBackup>("backup_drivers", { onProgress: percentChannel(onProgress) }),
+  checkApps: () => invoke<AppsReport>("check_apps"),
+  installApp: (id: string, onProgress: (percent: number) => void) =>
+    invoke<{ restart: boolean }>("install_app", { id, onProgress: percentChannel(onProgress) }),
+  updateApp: (id: string, onProgress: (percent: number) => void) =>
+    invoke<{ restart: boolean }>("update_app", { id, onProgress: percentChannel(onProgress) }),
+  bloat: () => invoke<BloatItem[]>("list_bloat"),
+  removeBloat: (id: string) => invoke<void>("remove_bloat", { id }),
   listChanges: (limit = 300) => invoke<ChangeSetInfo[]>("list_changes", { limit }),
   undoChange: (id: number, force: boolean) => invoke<UndoOutcome>("undo_change", { id, force }),
   createRestorePoint: () => invoke<RestorePoint>("create_restore_point"),

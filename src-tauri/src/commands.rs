@@ -1,7 +1,7 @@
 //! Tauri command layer. Commands are thin: validate input, delegate to `db` / `scan` /
 //! `platform`, and move blocking work off the async runtime. No command executes shell
 //! commands. The only commands that change anything (files, a startup app's enabled
-//! state, or starting an app's uninstaller) are in `cmd_removal`.
+//! state, or starting an app's uninstaller) are in `cmd_removal` and `cmd_setup`.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -38,6 +38,8 @@ pub struct AppState {
     /// Set while a Windows tool runs (`jobs`). Separate from `removal_busy`: these can take
     /// half an hour, and scans and cleaning don't have to wait for them.
     pub tool_busy: Arc<AtomicBool>,
+    /// Set to stop a Windows Update download (`wu::install`).
+    pub update_cancel: Arc<AtomicBool>,
     /// Ids of apps whose uninstall is being watched (`uninstall::watch`).
     pub uninstall_watch: Arc<Mutex<std::collections::HashSet<String>>>,
     /// Size of each package's files, by package full name (`packages::measure`).
@@ -62,6 +64,7 @@ impl AppState {
             removal_busy: Arc::new(AtomicBool::new(false)),
             clean_cancel: Arc::new(AtomicBool::new(false)),
             tool_busy: Arc::new(AtomicBool::new(false)),
+            update_cancel: Arc::new(AtomicBool::new(false)),
             uninstall_watch: Arc::new(Mutex::new(std::collections::HashSet::new())),
             package_sizes: Arc::new(Mutex::new(std::collections::HashMap::new())),
             leftovers: Arc::new(Mutex::new(None)),

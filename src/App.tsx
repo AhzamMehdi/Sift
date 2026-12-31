@@ -29,6 +29,9 @@ import {
   useApp,
   type TabId,
 } from "./lib/store";
+import { useFit } from "./win/useFit";
+import { SUBTAB_GLYPHS, TAB_GLYPHS } from "./win/glyphMaps";
+import { checkOnStart } from "./lib/setup";
 import { DialogHost } from "./dialogs";
 import { AnalyzerTab } from "./tabs/AnalyzerTab";
 import { AppsTab } from "./tabs/AppsTab";
@@ -36,6 +39,7 @@ import { DrivesTab } from "./tabs/DrivesTab";
 import { JunkTab } from "./tabs/JunkTab";
 import { DuplicatesTab, EmptyFoldersTab, InsightsTab, LargeFilesTab } from "./tabs/ScanTools";
 import { SlotContext, properties, reveal } from "./tabs/shared";
+import { SetupTab } from "./tabs/SetupTab";
 import { StartupTab } from "./tabs/StartupTab";
 import { SystemTab } from "./tabs/SystemTab";
 import { TweaksTab } from "./tabs/TweaksTab";
@@ -54,6 +58,7 @@ const PAGES: Record<TabId, ComponentType> = {
   startup: StartupTab,
   tweaks: TweaksTab,
   system: SystemTab,
+  setup: SetupTab,
   large: LargeFilesTab,
   duplicates: DuplicatesTab,
   empty: EmptyFoldersTab,
@@ -95,8 +100,8 @@ function useMenus(): TopMenu[] {
       ...GROUPS.map<MenuItem>((g, i) => {
         const subs = subTabs(g, tab, settings);
         return subs.length
-          ? { label: g.menuLabel, submenu: subs.map((s) => ({ label: s.label, radio: true, checked: s.current, onClick: s.open })) }
-          : { label: g.menuLabel, shortcut: `Ctrl+${i + 1}`, radio: true, checked: g.tabs.includes(tab), onClick: () => openGroup(g) };
+          ? { label: g.menuLabel, glyph: TAB_GLYPHS[g.tabs[0]], submenu: subs.map((s) => ({ label: s.label, glyph: SUBTAB_GLYPHS[g.tabs[0]]?.[s.key], radio: true, checked: s.current, onClick: s.open })) }
+          : { label: g.menuLabel, glyph: TAB_GLYPHS[g.tabs[0]], shortcut: `Ctrl+${i + 1}`, radio: true, checked: g.tabs.includes(tab), onClick: () => openGroup(g) };
       }),
       { separator: true },
       { label: "Details &pane", checked: settings.showDetails, onClick: () => updateSettings({ showDetails: !settings.showDetails }) },
@@ -125,7 +130,7 @@ function useMenus(): TopMenu[] {
     const accountItems: MenuItem[] = vorp
       ? [
           username
-            ? { label: `Sign &out of VORP (${username})`, onClick: () => void signOut() }
+            ? { label: `Sign &out of VORP (${username})`, glyph: G.person, onClick: () => void signOut() }
             : { label: "Sign &in to VORP…", onClick: () => setState({ dialog: "signIn" }) },
           { separator: true },
         ]
@@ -289,7 +294,7 @@ function useStatusBar() {
 
 export default function App() {
   useEffect(() => {
-    void initApp();
+    void initApp().then(checkOnStart);
     listenToTray();
     // Show the window after the first paint so it never flashes unstyled.
     requestAnimationFrame(() => requestAnimationFrame(() => api.appReady().catch((e) => notify("error", errorMessage(e)))));
@@ -309,6 +314,11 @@ function MainWindow() {
   const dialog = useApp((s) => s.dialog);
   const menus = useMenus();
   const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
+  const [tabs, setTabs] = useState<HTMLElement | null>(null);
+  const [subRow, setSubRow] = useState<HTMLElement | null>(null);
+  useFit(toolbar, ".tb-btn.labelled");
+  useFit(tabs, ".tab", true);
+  useFit(subRow, ".subtab", true);
   const status = useStatusBar();
   useGlobalKeys();
 
@@ -317,21 +327,23 @@ function MainWindow() {
       <div className="flex h-full flex-col">
         <MenuBar menus={menus} disabled={dialog != null} />
         <div ref={setToolbar} className="toolbar" role="toolbar" aria-label="Commands" />
-        <div className="tabstrip" role="tablist" aria-label="Sections">
+        <div ref={setTabs} className="tabstrip" role="tablist" aria-label="Sections">
           <span className="brand">
             <Face seed="sift" size={26} bob={false} />
             Sift
           </span>
           {GROUPS.map((g) => (
             <button key={g.label} type="button" role="tab" className="tab" aria-selected={g === group} onClick={() => openGroup(g)}>
+              <Glyph g={TAB_GLYPHS[g.tabs[0]] ?? G.page} />
               {g.label}
             </button>
           ))}
         </div>
         {subs.length > 0 && (
-          <div className="subtabs" role="tablist" aria-label={`${group.label} sections`}>
+          <div ref={setSubRow} className="subtabs" role="tablist" aria-label={`${group.label} sections`}>
             {subs.map((s) => (
               <button key={s.key} type="button" role="tab" className="subtab" aria-selected={s.current} onClick={s.open}>
+                <Glyph g={SUBTAB_GLYPHS[group.tabs[0]]?.[s.key] ?? G.page} size={13} />
                 {s.label}
               </button>
             ))}

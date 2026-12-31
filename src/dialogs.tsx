@@ -356,6 +356,16 @@ function OptionsDialog() {
               </label>
             </fieldset>
             <fieldset className="group">
+              <legend>Drivers and Windows updates</legend>
+              <label className="flex items-center gap-[7px]">
+                <input type="checkbox" checked={draft.checkOnStart} onChange={(e) => set({ checkOnStart: e.target.checked })} />
+                Look for new ones when Sift opens, once a day
+              </label>
+              <div className="mt-[7px]" style={{ color: "var(--text-2)" }}>
+                Asks Windows Update. Sift tells you what it finds and installs nothing by itself.
+              </div>
+            </fieldset>
+            <fieldset className="group">
               <legend>Closing the window</legend>
               <label className="flex items-center gap-[7px]">
                 When I close the window,
@@ -551,7 +561,7 @@ function AboutDialog() {
 }
 
 const SHORTCUTS: [string, string][] = [
-  ["Ctrl+1 to Ctrl+6", "Switch to a tab"],
+  ["Ctrl+1 to Ctrl+7", "Switch to a tab"],
   ["Ctrl+Tab, Ctrl+Shift+Tab", "Next or previous tab"],
   ["Ctrl+Page Down, Ctrl+Page Up", "Next or previous sub tab"],
   ["Ctrl+F", "Search in the current tab"],

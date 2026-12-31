@@ -32,7 +32,7 @@ function NoScan({ toolbar }: { toolbar: ReactNode }) {
 function ProtectedToggle() {
   const include = useApp((s) => s.settings.includeProtected);
   return (
-    <label className="flex items-center gap-[6px] px-1" title="Protected items are Windows, boot and security files that should never be removed">
+    <label className="flex items-center gap-[6px] whitespace-nowrap px-1" title="Protected items are Windows, boot and security files that should never be removed">
       <input type="checkbox" checked={include} onChange={(e) => updateSettings({ includeProtected: e.target.checked })} />
       Show protected items
     </label>

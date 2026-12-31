@@ -2,7 +2,7 @@
 
 import { useEffect, useReducer } from "react";
 import { api } from "./api";
-import type { Entry, IconRequest } from "./types";
+import type { Entry, IconRequest, InstalledApp } from "./types";
 
 type Waiters = Map<string, Set<() => void>>;
 
@@ -67,6 +67,13 @@ export function useShellIcon(req: IconRequest | null): string | null {
 export function useTypeName(extension: string | null | undefined): string | null {
   const ext = extension ?? "";
   return useTypeBatch(`t|${ext}`, ext);
+}
+
+/** An installed app's own icon. */
+export function appIcon(a: Pick<InstalledApp, "packageFullName" | "displayIcon" | "foundIcon">, large = false): IconRequest | null {
+  if (a.packageFullName) return { kind: "package", value: a.packageFullName, large };
+  const file = a.displayIcon ?? a.foundIcon;
+  return file ? { kind: "location", value: file, large } : null;
 }
 
 export function iconForEntry(e: Pick<Entry, "kind" | "extension" | "parentId" | "name">, large = false): IconRequest {

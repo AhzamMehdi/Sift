@@ -1,6 +1,6 @@
 [package]
 name = "sift"
-version = "0.3.1"
+version = "0.4.0"
 description = "Sift - filesystem intelligence and storage analysis for Windows"
 authors = ["Sift"]
 edition = "2024"
@@ -13,7 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
 # VORP sign-in, the usage summary and in-app updates (src/vorp.rs, src/update.rs). Off by
-# default, so Sift makes no network connections of its own and doesn't need VORP's server.
+# default, so Sift doesn't need VORP's server.
 # Turn it on with `pnpm tauri dev|build --config src-tauri/tauri.vorp.conf.json`.
 vorp = ["dep:tauri-plugin-updater", "dep:ureq"]
 
@@ -35,7 +35,8 @@ tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
 # Already in the build through Tauri; these features add Windows' package manager (Store
-# apps), Task Scheduler (scheduled tasks), WMI (Windows features) and phones over USB.
+# apps), Task Scheduler (scheduled tasks), WMI (Windows features, drivers), Windows Update
+# and phones over USB.
 windows = { version = "0.62", features = [
     "ApplicationModel",
     "Management_Deployment",
@@ -49,9 +50,12 @@ windows = { version = "0.62", features = [
     "Win32_System_Rpc",
     "Win32_System_TaskScheduler",
     "Win32_System_Time",
+    "Win32_System_UpdateAgent",
     "Win32_System_Variant",
     "Win32_System_Wmi",
 ] }
+# The `implement` macro needs it by name (Windows Update's progress callbacks).
+windows-core = "0.62"
 windows-sys = { version = "0.61", features = [
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Devices_PortableDevices",

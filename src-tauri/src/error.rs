@@ -22,6 +22,10 @@ pub enum AppError {
     #[error("Internal error: {0}")]
     Internal(String),
 
+    /// The user stopped it; nothing went wrong.
+    #[error("{0}")]
+    Cancelled(String),
+
     /// Windows refused because Sift isn't running as administrator (only development
     /// builds run without it); the message is safe to show as is.
     #[error("{0}")]
@@ -46,6 +50,7 @@ impl AppError {
             AppError::NotFound(_) => "not_found",
             AppError::ScanInProgress => "scan_in_progress",
             AppError::Internal(_) => "internal",
+            AppError::Cancelled(_) => "cancelled",
             AppError::NeedsAdmin(_) => "needs_admin",
             #[cfg(feature = "vorp")]
             AppError::Vorp(_) => "vorp",

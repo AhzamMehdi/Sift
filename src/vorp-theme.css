@@ -108,6 +108,43 @@ body {
   gap: 7px;
   font-weight: 500;
 }
+/* Labels and icons give way when a row doesn't fit (win/useFit.ts). */
+.toolbar > * {
+  flex-shrink: 0;
+}
+.toolbar > .search {
+  flex-shrink: 1;
+  min-width: 130px;
+}
+/* A box wider than its choices shrinks to them, not further. */
+.toolbar > .combo {
+  flex-shrink: 1;
+}
+.search > .field {
+  padding-right: 28px;
+  text-overflow: ellipsis;
+}
+.lv-cell > .safety {
+  min-width: 0;
+}
+.safety > .dot {
+  flex-shrink: 0;
+}
+.tb-btn[data-compact] > span:not(.glyph) {
+  display: none;
+}
+.tabstrip.tabstrip[data-wrap],
+.subtabs.subtabs[data-wrap] {
+  flex-wrap: wrap;
+}
+.tabstrip > *,
+.subtabs > * {
+  flex-shrink: 0;
+}
+.tab[data-compact] > .glyph,
+.subtab[data-compact] > .glyph {
+  display: none;
+}
 .tb-sep {
   height: 18px;
   opacity: 0.6;
@@ -116,11 +153,14 @@ body {
 .tabstrip {
   padding: 2px 14px 10px;
   gap: 6px;
-  flex-wrap: wrap; /* narrow windows: a second row rather than hidden tabs */
+  flex-wrap: nowrap;
   background: transparent;
   border: none;
 }
 .tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   height: 32px;
   padding: 0 15px;
   border: 1px solid var(--line);
@@ -147,11 +187,14 @@ body {
 /* Sub tabs: a quieter second row, so the two levels don't look alike. */
 .subtabs {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 2px 4px;
   padding: 0 18px 8px;
 }
 .subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   height: 28px;
   padding: 0 11px;
   border: none;
@@ -185,6 +228,16 @@ main[role="tabpanel"] {
   background: transparent;
   border: none;
   color: var(--text-3);
+}
+/* A long status ends in "…" before the last pane, which never shrinks. */
+.statusbar > .status-slot > div {
+  display: block;
+  align-content: center;
+  min-width: 0;
+}
+.statusbar > div:first-child,
+.statusbar > div:last-child {
+  flex-shrink: 0;
 }
 
 /* ---------- Controls ---------- */

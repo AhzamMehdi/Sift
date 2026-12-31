@@ -254,6 +254,7 @@ fn finds_removes_and_undoes() {
         architecture: "x64".into(),
         registry_key: None,
         display_icon: None,
+        found_icon: None,
         help_link: None,
         about_url: None,
         comments: None,

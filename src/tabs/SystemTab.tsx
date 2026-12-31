@@ -11,10 +11,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage } from "../lib/api";
 import { addPowerPlan, loadDns, loadFeatures, loadPanels, loadPower, loadRepairs, loadUpdates, notify, openContextMenu, runRepair, setDns, setFeature, setPowerMode, setPowerPlan, setState, setUpdateMode, useApp } from "../lib/store";
 import type { DnsAdapter, DnsChoice, DnsPreset, FeatureItem, PanelItem, PolicyValue, PowerMode, PowerPlan, RepairItem, UpdateMode } from "../lib/types";
-import { Dialog, EmptyState, InfoBar, ProgressBar, PropRow, Splitter, ToolButton, ToolSep, usePaneWidth, Switch } from "../win/Controls";
+import { Dialog, EmptyState, InfoBar, PropRow, Splitter, ToolButton, ToolSep, usePaneWidth, Switch } from "../win/Controls";
 import { G, Glyph, RowGlyph, ShellIcon, StatusDot } from "../win/Glyph";
 import { formatDate } from "../lib/format";
 import { ListView, type Column } from "../win/ListView";
+import { JobBar } from "./JobBar";
 import { DetailsFrame, TabStatus, TabToolbar } from "./shared";
 import { AdminDialog, plural } from "./startupShared";
 
@@ -624,25 +625,6 @@ function UpdatesView() {
 }
 
 // ---------------------------------------------------------------- Windows features and repairs
-
-/** The Windows tool running now. */
-function JobBar() {
-  const job = useApp((s) => s.job);
-  if (!job) return null;
-  return (
-    <div className="pt-[10px]">
-      <InfoBar kind="info">
-        <div className="flex items-center gap-[11px]">
-          <span>
-            {job.label}…{job.percent != null && ` ${Math.floor(job.percent)}%`}
-          </span>
-          <ProgressBar width={180} value={job.percent == null ? null : job.percent / 100} label={job.label} />
-          <span style={{ color: "var(--text-2)" }}>You can use other tabs meanwhile. Keep Sift open.</span>
-        </div>
-      </InfoBar>
-    </div>
-  );
-}
 
 /** Confirm running a Windows tool; with a warning, only after ticking that it was read. */
 function RunDialog({ title, action, warning, onRun, onClose, children }: { title: string; action: string; warning: string | null; onRun: () => void; onClose: () => void; children: ReactNode }) {

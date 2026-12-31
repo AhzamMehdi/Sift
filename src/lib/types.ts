@@ -215,6 +215,8 @@ export interface InstalledApp {
   architecture: string;
   registryKey: string | null;
   displayIcon: string | null;
+  /** An icon found elsewhere when displayIcon is null (src-tauri/src/app_icons.rs). */
+  foundIcon: string | null;
   helpLink: string | null;
   aboutUrl: string | null;
   comments: string | null;
@@ -752,4 +754,88 @@ export interface RecordedInstall {
   atMs: number;
   /** How many things the install added. */
   items: number;
+}
+
+// ---------------------------------------------------------------- PC Setup (src-tauri/src/cmd_setup.rs)
+
+/** Something Windows Update offers this PC (src-tauri/src/wu.rs). "upgrade": a new version of Windows. */
+export interface UpdateItem {
+  id: string;
+  kind: "driver" | "update" | "upgrade";
+  title: string;
+  description: string;
+  /** Windows Update lists it as optional. */
+  optional: boolean;
+  /** Firmware for the PC or a device. */
+  firmware: boolean;
+  /** Bytes; only for drivers. */
+  size: number | null;
+  /** Knowledge base articles, e.g. "KB5072033". */
+  articles: string[];
+  driver: { class: string; model: string; manufacturer: string; hardwareId: string; dateMs: number | null } | null;
+}
+
+/** A driver on this PC, other than Windows' own (src-tauri/src/drivers.rs). */
+export interface InstalledDriver {
+  name: string;
+  class: string;
+  provider: string;
+  version: string;
+  /** Null when the maker gave a placeholder. */
+  dateMs: number | null;
+  hardwareId: string;
+  inf: string;
+}
+
+/** A device without a working driver. */
+export interface ProblemDevice {
+  id: string;
+  name: string;
+  code: number;
+  reason: string;
+}
+
+export interface DriverList {
+  drivers: InstalledDriver[];
+  problems: ProblemDevice[];
+}
+
+export interface DriverBackup {
+  folder: string;
+  drivers: number;
+}
+
+export type SetupAppGroup = "runtime" | "browser" | "everyday" | "chat" | "media" | "gaming" | "developer";
+
+/** An app Sift can install through winget (src-tauri/src/winget.rs). */
+export interface SetupApp {
+  id: string;
+  name: string;
+  group: SetupAppGroup;
+  description: string;
+  recommended: boolean;
+  installed: boolean;
+}
+
+export interface AppUpdate {
+  id: string;
+  name: string;
+  installed: string;
+  available: string;
+}
+
+export interface AppsReport {
+  apps: SetupApp[];
+  updates: AppUpdate[];
+}
+
+/** A preinstalled app many people don't use (src-tauri/src/bloat.rs). */
+export interface BloatItem {
+  id: string;
+  name: string;
+  publisher: string;
+  description: string;
+  recommended: boolean;
+  size: number | null;
+  dataSize: number | null;
 }

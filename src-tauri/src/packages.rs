@@ -245,6 +245,7 @@ mod win {
             architecture: architecture.into(),
             registry_key: None,
             display_icon: None,
+            found_icon: None,
             help_link: None,
             about_url: None,
             comments: some(text(p.Description())),
@@ -307,6 +308,16 @@ pub fn find(id: &str) -> Option<InstalledApp> {
         let _ = id;
         None
     }
+}
+
+/// The folder of the package with this identity name, if the current user has it. Windows
+/// keeps these in Program Files\WindowsApps, which only Windows can write to.
+pub fn folder_of(name: &str) -> Option<PathBuf> {
+    list()
+        .into_iter()
+        .find(|a| a.package_full_name.as_deref().and_then(|f| f.split('_').next()).is_some_and(|n| n.eq_ignore_ascii_case(name)))
+        .and_then(|a| a.install_location)
+        .map(PathBuf::from)
 }
 
 /// Whether the package with this id is still registered for the current user.

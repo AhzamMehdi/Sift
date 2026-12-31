@@ -9,11 +9,16 @@ Filesystem intelligence and storage analysis for Windows 10/11.
 Built with Rust + Tauri 2 + React + TypeScript + d3-hierarchy.
 
 **Sift changes nothing unless you ask.** It reads file information, the registry and the
-shell. It changes things in five ways, each only when you ask: deleting files and folders
-you pick from a scan (safe removal), cleaning junk (Junk Cleaner), turning a startup app or
-scheduled task on or off and making a service start automatically or manually (Startup),
-and uninstalling an app (Installed Apps: the app's own uninstaller, or Windows' package
-manager for Microsoft Store apps).
+shell. It changes things only when you ask: deleting files and folders you pick from a scan
+(safe removal), cleaning junk (Junk Cleaner), turning a startup app or scheduled task on or
+off and making a service start automatically or manually (Startup), uninstalling an app
+(Installed Apps: the app's own uninstaller, or Windows' package manager for Microsoft Store
+apps), changing Windows settings (Tweaks and System), and setting up the PC (PC Setup:
+drivers, Windows updates, apps, bloatware and the settings above).
+
+**Sift goes online only for PC Setup,** when you click Check or install something, or once a
+day when it opens if you turn that on. It asks Windows Update and winget, Windows' own
+services, and sends nothing itself.
 
 **Sift runs as administrator.** Windows asks for permission each time Sift starts
 (`src-tauri/windows/app.manifest`), so every scan reads protected folders, and tasks,
@@ -23,7 +28,7 @@ changed without a restart. Declining the prompt leaves Sift closed.
 ## VORP account (off for now)
 
 Sift is part of the VORP family. **Release builds don't include VORP yet:** they have no
-sign-in and no in-app updates, and Sift makes no network connections of its own. The code
+sign-in and no in-app updates. The code
 stays in the repo behind the Rust `vorp` feature, ready for when VORP's server answers
 Sift's routes (`/api/sift/update/...` and `/api/sift/usage`).
 
@@ -78,8 +83,8 @@ A traditional Windows desktop layout, following Microsoft's Win32 guidelines (Se
 
 ### Tabs
 
-Six tabs. Disk, Startup and System have sub tabs in a second row, and each remembers the
-one used last (`GROUPS` and `subTabs` in `src/lib/store.ts`). Ctrl+1 to Ctrl+6 pick a tab,
+Seven tabs. Disk, Startup, System and PC Setup have sub tabs in a second row, and each remembers the
+one used last (`GROUPS` and `subTabs` in `src/lib/store.ts`). Ctrl+1 to Ctrl+7 pick a tab,
 Ctrl+Page Down and Ctrl+Page Up a sub tab.
 
 | Tab | What it shows | Data source |
@@ -95,6 +100,7 @@ Ctrl+Page Down and Ctrl+Page Up a sub tab.
 | Startup | Sub tabs: startup apps with the enabled state Task Manager uses; scheduled tasks; services. Enable/Disable, or Automatic/Manual for services | Run keys, Startup folders, `StartupApproved`; Task Scheduler (COM); Service Control Manager |
 | Tweaks | Windows settings in groups (File Explorer, taskbar, privacy and more): on, off or partly on; switch, then Apply | Registry values the Settings app and Group Policy use |
 | System | Sub tabs: power plans; DNS servers per network adapter; when Windows installs updates; Windows features; repairs; Windows' own settings windows and tools | Power management API; IP Helper API; WMI and DISM; sfc, DISM, netsh and ipconfig; a fixed list of Windows programs |
+| PC Setup | Drivers, Windows updates, apps, bloatware, and taskbar, privacy and speed settings, ticked in one list and done in one go; a sub tab for each | Windows Update Agent (COM); WMI; winget; package manager; Tweaks and Junk Cleaner |
 
 ## Safety guidance
 
@@ -267,7 +273,7 @@ The System tab has seven sub tabs:
   network's servers again, for IPv4 and IPv6 together: if one can't be set, the other is put
   back. Needs Windows 10 version 2004 or later. Sift only stores the setting; it never
   contacts a DNS server itself.
-- **Windows Update** (`src-tauri/src/updates.rs`): Windows' default, or **Delay updates**, which
+- **Update timing** (`src-tauri/src/updates.rs`): Windows' default, or **Delay updates**, which
   waits 365 days for new versions of Windows and 4 days for monthly updates. Monthly updates
   include security fixes, so those wait 4 days too, and turning it on needs a confirmation.
   It sets four of Microsoft's documented policies under
@@ -294,6 +300,40 @@ To see the network adapters Sift reads on this PC, without changing anything:
 
 ```
 cargo test dns::tests::this_pc -- --ignored --nocapture
+```
+
+## PC Setup
+
+One list of what a PC needs, with the sensible items ticked. **Check this PC** looks for
+what's available and changes nothing; **Set up this PC** shows the ticked items once more,
+offers a restore point, then does them one after another and shows how each went. One
+failing doesn't stop the rest, and **Stop** ends the run after the current item (a Windows
+Update download stops right away). The other sub tabs do the same for one part.
+
+- **Drivers** (`wu.rs`, `drivers.rs`): updates from Windows Update, next to the version and
+  date of the driver the device uses now. Also lists devices without a working driver and
+  the drivers installed, and copies them to a folder in Documents (`pnputil`).
+- **Windows updates** (`wu.rs`): security and other updates, optional ones and new versions
+  of Windows.
+- **Apps** (`winget.rs`): a fixed list of common apps, and updates to apps already on the PC.
+- **Bloatware** (`bloat.rs`): Microsoft Store apps from a fixed list that came with Windows
+  or the PC. Removed for the current account, with their data.
+- **Optimize**: tweaks rated Generally safe (Undo is in Change history) and junk rated
+  Generally safe, without the Recycle Bin. Review first tweaks stay in the Tweaks tab.
+
+Never ticked for you: firmware such as the BIOS, a driver older than the one in use,
+optional updates, a new version of Windows, and updates to apps you have. Firmware, older
+drivers and new Windows versions also need a separate confirmation.
+
+**Check daily** (or Tools > Options) looks for drivers and Windows updates when Sift opens,
+at most once a day, and tells you. Nothing is installed without you.
+
+The UI sends ids, never commands or addresses (`cmd_setup.rs`), one item at a time; the list
+and its order are in `src/lib/setup.ts`. To see what this PC is offered, changing nothing:
+
+```
+cargo test wu::tests::this_pc -- --ignored --nocapture
+cargo test winget::tests::this_pc -- --ignored --nocapture
 ```
 
 ## Change history and restore points
@@ -558,6 +598,7 @@ src-tauri/src/
   junk.rs        read-only measurement of known junk locations
   clean.rs       junk cleaning: re-derived locations, recent/in-use/link skips, Recycle Bin
   apps.rs        installed apps from the Uninstall registry keys, plus packages
+  app_icons.rs   icons for apps that register none: Windows Installer, Start menu
   packages.rs    Microsoft Store and other packaged apps (package manager), package removal
   startup.rs     startup entries, .lnk parsing, version resources, enable/disable
   tasks.rs       scheduled tasks through Task Scheduler's COM API, enable/disable
@@ -569,6 +610,11 @@ src-tauri/src/
   updates.rs     when Windows installs updates: delay policies, with undo
   features.rs    optional Windows features: state from WMI, on/off through DISM
   repair.rs      Windows' own checks and repairs, from a fixed list
+  wu.rs          Windows Update: finds and installs drivers and updates
+  drivers.rs     installed drivers, devices without one, driver backup
+  winget.rs      installs and updates apps through winget, from a fixed list
+  bloat.rs       preinstalled Store apps that can go, from a fixed list
+  wmi.rs         WMI queries
   jobs.rs        runs a Windows command-line tool: progress, output, exit code
   panels.rs      Windows' own settings windows and tools, opened by id
   changes.rs     change history: what each change replaced, undo with a changed-since check
@@ -595,6 +641,9 @@ src/
 
 ## Known limitations
 
+- Drivers come from Windows Update only. Graphics drivers often appear there later than on
+  NVIDIA's, AMD's or Intel's own sites.
+- PC Setup's Apps need winget (App Installer), which Windows 11 and current Windows 10 have.
 - Files with several names (hard links, common in `C:\Windows\WinSxS`) are counted once on
   local NTFS drives (`src-tauri/src/scan/links.rs`). On other drives, network ones included,
   every name counts; the Duplicates tab still detects hard links when it compares contents.

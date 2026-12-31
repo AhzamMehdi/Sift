@@ -226,7 +226,7 @@ export function ListView<T>(p: ListViewProps<T>) {
             >
               {columns.map((c) => (
                 <div key={c.key} role="gridcell" className={`lv-cell ${c.align === "right" ? "right num" : ""}`} title={c.tip?.(row)}>
-                  {c.render(row)}
+                  <CellContent>{c.render(row)}</CellContent>
                 </div>
               ))}
             </div>
@@ -241,6 +241,12 @@ export function ListView<T>(p: ListViewProps<T>) {
       )}
     </div>
   );
+}
+
+/** Plain text in a cell ends in "…" when it doesn't fit, instead of running up to the next
+ *  column. (Cells lay out icons and text side by side, where text-overflow doesn't work.) */
+function CellContent({ children }: { children: ReactNode }) {
+  return typeof children === "string" || typeof children === "number" ? <span className="truncate">{children}</span> : children;
 }
 
 /** WinDirStat-style proportion bar inside a cell. */

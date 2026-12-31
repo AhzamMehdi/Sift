@@ -54,6 +54,9 @@ pub struct InstalledApp {
     pub architecture: String,
     pub registry_key: Option<String>,
     pub display_icon: Option<String>,
+    /// An icon found elsewhere for an app that registers none. Only for showing: it says
+    /// nothing certain about where the app is installed.
+    pub found_icon: Option<String>,
     pub help_link: Option<String>,
     pub about_url: Option<String>,
     pub comments: Option<String>,
@@ -284,6 +287,7 @@ pub(crate) fn desktop_apps() -> Vec<InstalledApp> {
                     key_name
                 )),
                 display_icon: k.string("DisplayIcon"),
+                found_icon: None,
                 help_link: k.string("HelpLink"),
                 about_url: k.string("URLInfoAbout"),
                 comments: k.string("Comments"),
@@ -298,6 +302,7 @@ pub(crate) fn desktop_apps() -> Vec<InstalledApp> {
         }
     }
     let dirs = crate::uninstall::program_dirs();
+    crate::app_icons::find(&mut apps);
     for a in &mut apps {
         a.uninstaller_missing = crate::uninstall::uninstaller_missing(a, &crate::uninstall::program_exists, &dirs);
     }

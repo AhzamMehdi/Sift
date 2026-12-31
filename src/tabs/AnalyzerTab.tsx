@@ -512,7 +512,8 @@ export function AnalyzerTab() {
           </div>
           <Splitter direction="horizontal" onDrag={dragSplit} />
           <div className="flex min-h-0 flex-1 flex-col">
-            <div className="min-h-0 flex-1">
+            {/* The map keeps a usable height; in a low window the legend scrolls instead. */}
+            <div className="min-h-[96px] flex-1">
               {tree && focus ? (
                 <Treemap
                   tree={tree}
@@ -614,7 +615,7 @@ function Legend({
       return c.entry.kind === "file" && i >= 0 && c.entry.size > 0 && (entry.categoryBytes?.[i] ?? 0) < c.entry.size;
     });
   return (
-    <div className="flex flex-wrap items-center gap-x-1 gap-y-[2px] px-2 py-[3px]" style={bar} role="group" aria-label="File types in this folder">
+    <div className="flex min-h-[29px] flex-wrap items-center gap-x-1 gap-y-[2px] overflow-y-auto px-2 py-[3px]" style={bar} role="group" aria-label="File types in this folder">
       {shares.map((s) => (
         <button
           key={s.category}

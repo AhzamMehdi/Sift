@@ -25,7 +25,7 @@ export function ToolButton({
   // Disabled buttons get no pointer events, so the tooltip sits on a wrapper.
   return (
     <span title={title ?? (showLabel ? undefined : label)} className="inline-flex">
-      <button type="button" className="tb-btn" onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-label={label}>
+      <button type="button" className={`tb-btn${glyph && showLabel ? " labelled" : ""}`} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-label={label}>
         {glyph && <Glyph g={glyph} />}
         {showLabel && <span>{label}</span>}
       </button>
@@ -47,7 +47,7 @@ export function SearchField({
   width?: number;
 }) {
   return (
-    <div className="relative flex items-center" style={{ width }}>
+    <div className="search relative flex items-center" style={{ width }}>
       <input
         className="field w-full pr-7"
         value={value}

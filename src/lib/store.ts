@@ -20,6 +20,10 @@ import type {
   TweakApplies,
   TweakChoice,
   TweakItem,
+  UpdateItem,
+  DriverList,
+  AppsReport,
+  BloatItem,
   DnsAdapter,
   DnsChoice,
   DnsInfo,
@@ -40,7 +44,7 @@ import type {
 } from "./types";
 import type { MenuItem } from "../win/Menu";
 
-export type TabId = "drives" | "analyzer" | "junk" | "apps" | "startup" | "tweaks" | "system" | "large" | "duplicates" | "empty" | "insights";
+export type TabId = "drives" | "analyzer" | "junk" | "apps" | "startup" | "tweaks" | "system" | "setup" | "large" | "duplicates" | "empty" | "insights";
 
 /** Every page. The window shows them in groups (GROUPS). */
 export const TABS: { id: TabId; label: string }[] = [
@@ -55,10 +59,11 @@ export const TABS: { id: TabId; label: string }[] = [
   { id: "startup", label: "Startup" },
   { id: "tweaks", label: "Tweaks" },
   { id: "system", label: "System" },
+  { id: "setup", label: "PC Setup" },
 ];
 
-/** The top row of tabs. Disk holds several pages; Startup and System hold several views of
- *  one page (SUB_VIEWS). Those show as sub tabs in a second row. */
+/** The top row of tabs. Disk holds several pages; Startup, System and PC Setup hold several
+ *  views of one page. Those show as sub tabs in a second row. */
 export interface TabGroup {
   label: string;
   /** With its menu access key. */
@@ -73,6 +78,7 @@ export const GROUPS: TabGroup[] = [
   { label: "Startup", menuLabel: "Sta&rtup", tabs: ["startup"] },
   { label: "Tweaks", menuLabel: "T&weaks", tabs: ["tweaks"] },
   { label: "System", menuLabel: "S&ystem", tabs: ["system"] },
+  { label: "PC Setup", menuLabel: "PC Set&up", tabs: ["setup"] },
 ];
 
 export const groupOf = (tab: TabId) => GROUPS.find((g) => g.tabs.includes(tab)) ?? GROUPS[0];
@@ -101,12 +107,20 @@ export interface Settings {
   startupView: StartupView;
   /** What the System tab shows. */
   systemView: SystemView;
+  /** What the PC Setup tab shows. */
+  setupView: SetupView;
+  /** Look for drivers and Windows updates when Sift opens, at most once a day. Off unless
+   *  the user turns it on, because it goes online. */
+  checkOnStart: boolean;
+  /** When that last happened (0: never). */
+  lastAutoCheck: number;
   /** What the window's close button does. */
   closeAction: CloseAction;
 }
 
 export type StartupView = "apps" | "tasks" | "services";
 export type SystemView = "power" | "modes" | "dns" | "updates" | "features" | "repairs" | "tools";
+export type SetupView = "all" | "drivers" | "updates" | "apps" | "bloat" | "optimize";
 
 const DEFAULTS: Settings = {
   theme: "dark",
@@ -126,6 +140,9 @@ const DEFAULTS: Settings = {
   columns: {},
   startupView: "apps",
   systemView: "power",
+  setupView: "all",
+  checkOnStart: false,
+  lastAutoCheck: 0,
   closeAction: "ask",
 };
 
@@ -176,6 +193,12 @@ export interface Loadable<T> {
 /** Optional VORP sign-in. Sift works the same either way. */
 export type Account = { status: "checking" } | { status: "signedOut" } | { status: "signedIn"; user: VorpUser };
 
+/** How one PC Setup item went. "restart": done once the PC restarts. */
+export interface SetupResult {
+  status: "waiting" | "running" | "done" | "restart" | "failed";
+  message?: string;
+}
+
 export interface AppState {
   account: Account;
   tab: TabId;
@@ -206,8 +229,19 @@ export interface AppState {
   updates: Loadable<UpdateSettings>;
   features: Loadable<FeatureItem[]>;
   repairs: Loadable<RepairItem[]>;
-  /** The Windows tool running now (one at a time). It goes on when another tab is shown. */
-  job: { id: string; label: string; percent: number | null } | null;
+  /** What Windows Update offers, drivers included. Null until the user checks. */
+  windowsUpdates: Loadable<UpdateItem[]>;
+  drivers: Loadable<DriverList>;
+  /** Apps to install and app updates, from winget. Null until the user checks. */
+  setupApps: Loadable<AppsReport>;
+  bloat: Loadable<BloatItem[]>;
+  /** Ticks the user changed in PC Setup, by item key; other items follow the recommendation. */
+  setupMarks: Record<string, boolean>;
+  /** How each item of the last PC Setup runs went, by item key (lib/setup.ts). */
+  setupResults: Record<string, SetupResult>;
+  /** The Windows tool running now (one at a time). It goes on when another tab is shown.
+   *  `stop` is there for PC Setup, which can stop between items. */
+  job: { id: string; label: string; percent: number | null; stop?: () => void; stopping?: boolean } | null;
   /** Features Windows finishes changing after a restart: id → on. */
   featuresPending: Record<string, boolean>;
   repairSelected: string | null;
@@ -262,6 +296,12 @@ let state: AppState = {
   updates: { data: null, loading: false, error: null },
   features: { data: null, loading: false, error: null },
   repairs: { data: null, loading: false, error: null },
+  windowsUpdates: { data: null, loading: false, error: null },
+  drivers: { data: null, loading: false, error: null },
+  setupApps: { data: null, loading: false, error: null },
+  bloat: { data: null, loading: false, error: null },
+  setupMarks: {},
+  setupResults: {},
   job: null,
   featuresPending: {},
   repairResults: {},
@@ -386,10 +426,19 @@ const SYSTEM_VIEWS: [SystemView, string][] = [
   ["power", "Power plans"],
   ["modes", "Power modes"],
   ["dns", "DNS servers"],
-  ["updates", "Windows Update"],
+  ["updates", "Update timing"],
   ["features", "Windows features"],
   ["repairs", "Repairs"],
   ["tools", "Windows tools"],
+];
+
+const SETUP_VIEWS: [SetupView, string][] = [
+  ["all", "Set up this PC"],
+  ["drivers", "Drivers"],
+  ["updates", "Windows updates"],
+  ["apps", "Apps"],
+  ["bloat", "Bloatware"],
+  ["optimize", "Optimize"],
 ];
 
 /** A group's sub tabs; none if it has only one page. */
@@ -406,6 +455,7 @@ export function subTabs(group: TabGroup, tab: TabId, settings: Settings): SubTab
     }));
   if (group.tabs[0] === "startup") return views(STARTUP_VIEWS, settings.startupView, (startupView) => updateSettings({ startupView }));
   if (group.tabs[0] === "system") return views(SYSTEM_VIEWS, settings.systemView, (systemView) => updateSettings({ systemView }));
+  if (group.tabs[0] === "setup") return views(SETUP_VIEWS, settings.setupView, (setupView) => updateSettings({ setupView }));
   if (group.tabs.length < 2) return [];
   return TABS.filter((t) => group.tabs.includes(t.id)).map((t) => ({ key: t.id, label: t.label, current: t.id === tab, open: () => setTab(t.id) }));
 }
@@ -490,7 +540,7 @@ export async function refreshScans() {
   }
 }
 
-async function loadInto<K extends "apps" | "startup" | "tasks" | "services" | "tweaks" | "power" | "dns" | "panels" | "updates" | "features" | "repairs" | "junk">(key: K, fn: () => Promise<NonNullable<AppState[K]["data"]>>) {
+export async function loadInto<K extends "apps" | "startup" | "tasks" | "services" | "tweaks" | "power" | "dns" | "panels" | "updates" | "features" | "repairs" | "junk" | "windowsUpdates" | "drivers" | "setupApps" | "bloat">(key: K, fn: () => Promise<NonNullable<AppState[K]["data"]>>) {
   setState({ [key]: { ...state[key], loading: true, error: null } } as Partial<AppState>);
   try {
     const data = await fn();
@@ -685,7 +735,7 @@ export const loadFeatures = () => loadInto("features", api.features);
 export const loadRepairs = () => loadInto("repairs", api.repairs);
 
 /** Run a Windows tool as the current job. */
-async function runJob<T>(id: string, label: string, run: (onProgress: (percent: number) => void) => Promise<T>): Promise<T | null> {
+export async function runJob<T>(id: string, label: string, run: (onProgress: (percent: number) => void) => Promise<T>): Promise<T | null> {
   if (state.job) return null;
   setState({ job: { id, label, percent: null } });
   try {

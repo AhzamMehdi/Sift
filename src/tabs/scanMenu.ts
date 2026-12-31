@@ -2,6 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { errorMessage } from "../lib/api";
 import { getState, notify, scanAllDrives, startScan } from "../lib/store";
 import type { DriveInfo } from "../lib/types";
+import { G } from "../win/Glyph";
 import type { MenuItem } from "../win/Menu";
 
 export function driveLabel(d: DriveInfo) {
@@ -26,6 +27,7 @@ export function scanTargets(): MenuItem[] {
   return [
     ...drives.map<MenuItem>((d) => ({
       label: driveLabel(d),
+      glyph: d.driveType === "phone" ? G.phone : d.driveType === "removable" ? G.usb : d.driveType === "network" ? G.network : G.drive,
       disabled: !d.available || busy,
       title: d.available ? "A scan is already running" : (d.error ?? "Not available"),
       onClick: () => void startScan(d.root),

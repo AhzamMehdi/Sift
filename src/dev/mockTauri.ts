@@ -128,7 +128,7 @@ const app = (name: string, publisher: string, size: number, level: "safe" | "rev
   id: name, name, publisher, version: "1.0", installedMs: now - Math.floor(Math.random() * 300) * day, installedFromKeyTime: false,
   estimatedSize: size, measuredSize: null, measuredEntryId: null, measuredScanId: null, installLocation: `C:\\Program Files\\${name}`,
   uninstallCommand: `"C:\\Program Files\\${name}\\uninstall.exe"`, uninstallerMissing: false, modifyAvailable: false, windowsInstaller: false, scope: "allUsers",
-  architecture: "64-bit", registryKey: "", displayIcon: null, helpLink: null, aboutUrl: null, comments: null, hiddenReason: null,
+  architecture: "64-bit", registryKey: "", displayIcon: null, foundIcon: null, helpLink: null, aboutUrl: null, comments: null, hiddenReason: null,
   safety: level === "safe" ? safe("A standard app with its own uninstaller.") : review("Shared runtime. Other programs may need it."),
   source: "desktop", packageFullName: null, packageFamilyName: null, dataLocation: null, dataSize: null,
 });
@@ -245,6 +245,57 @@ let features = [
   { id: "NetFx3", name: ".NET Framework 3.5", description: "Runs older apps made for .NET 2.0, 3.0 and 3.5.", on: false, onWarning: null, offWarning: "Apps made for .NET 2.0 to 3.5 stop starting." },
   { id: "TelnetClient", name: "Telnet Client", description: "The telnet command, for testing connections and old devices.", on: true, onWarning: "Telnet sends everything without encryption.", offWarning: null },
 ];
+// PC Setup.
+const wuDriver = (n: number, title: string, cls: string, model: string, maker: string, dateMs: number, size: number, firmware = false) => ({
+  id: `00000000-0000-0000-0000-00000000000${n}|1`, kind: "driver", title, description: `${maker} driver update`, optional: true, firmware, size, articles: [],
+  driver: { class: cls, model, manufacturer: maker, hardwareId: `PCI\\VEN_${n}`, dateMs },
+});
+const wuUpdate = (n: number, title: string, description: string, extra: object = {}) => ({
+  id: `00000000-0000-0000-0000-0000000001${n}0|2`, kind: "update", title, description, optional: false, firmware: false, size: null, articles: ["KB5072033"], driver: null, ...extra,
+});
+let windowsUpdates = [
+  wuDriver(1, "NVIDIA - Display - 32.0.16.2147", "Display", "NVIDIA GeForce RTX 4060 Laptop GPU", "NVIDIA", Date.UTC(2026, 10, 28), 890 * MB),
+  wuDriver(2, "Intel - net - 24.70.0.3", "Net", "Intel(R) Wi-Fi 6E AX211 160MHz", "Intel", Date.UTC(2026, 6, 29), 41 * MB),
+  wuDriver(3, "Realtek - MEDIA - 6.0.9500.1", "Media", "Realtek High Definition Audio", "Realtek", Date.UTC(2025, 1, 3), 120 * MB),
+  wuDriver(4, "Lenovo Ltd. - Firmware - 1.68.0.0", "Firmware", "System Firmware 1.68", "Lenovo Ltd.", Date.UTC(2026, 1, 26), 32 * MB, true),
+  wuUpdate(1, "2026-12 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (KB5072033)", "Install this update to resolve issues in Windows."),
+  wuUpdate(2, "2026-12 Cumulative Update Preview for .NET Framework 3.5 and 4.8.1 (KB5071999)", "A preview of next month's update.", { optional: true }),
+  wuUpdate(3, "Windows 11, version 26H2", "A new version of Windows.", { kind: "upgrade", articles: [] }),
+];
+const installedDriver = (n: number, name: string, cls: string, provider: string, version: string, dateMs: number | null) => ({ name, class: cls, provider, version, dateMs, hardwareId: `PCI\\VEN_${n}`, inf: `oem${n}.inf` });
+const driverList = {
+  drivers: [
+    installedDriver(5, "Intel(R) Wireless Bluetooth(R)", "BLUETOOTH", "Intel Corporation", "24.70.0.4", Date.UTC(2026, 6, 31)),
+    installedDriver(1, "NVIDIA GeForce RTX 4060 Laptop GPU", "DISPLAY", "NVIDIA", "32.0.15.8142", Date.UTC(2026, 4, 2)),
+    installedDriver(3, "Realtek High Definition Audio", "MEDIA", "Realtek", "6.0.10007.1", Date.UTC(2026, 5, 23)),
+    installedDriver(2, "Intel(R) Wi-Fi 6E AX211 160MHz", "NET", "Intel", "24.40.0.4", Date.UTC(2026, 0, 12)),
+    installedDriver(6, "Intel(R) Host Bridge/DRAM Registers - 4641", "SYSTEM", "INTEL", "10.1.45.9", null),
+  ],
+  problems: [{ id: "ACPI\\VEN_LEN&DEV_0268", name: "Unknown device", code: 28, reason: "It has no driver installed." }],
+};
+const setupApp = (id: string, name: string, group: string, description: string, recommended = false, installed = false) => ({ id, name, group, description, recommended, installed });
+let setupApps = {
+  apps: [
+    setupApp("Microsoft.VCRedist.2015+.x64", "Visual C++ runtime (64-bit)", "runtime", "Most apps and games made with Visual C++ need it to start.", true, true),
+    setupApp("Microsoft.DirectX", "DirectX runtime", "runtime", "Parts of DirectX 9 to 11 that older games need and Windows doesn't include.", true),
+    setupApp("Google.Chrome", "Google Chrome", "browser", "Google's web browser."),
+    setupApp("Mozilla.Firefox", "Mozilla Firefox", "browser", "Mozilla's web browser."),
+    setupApp("7zip.7zip", "7-Zip", "everyday", "Opens and makes ZIP, 7z, RAR and other archives.", true),
+    setupApp("VideoLAN.VLC", "VLC media player", "media", "Plays almost any video or music file.", true),
+    setupApp("ArtCraft.CraftLauncher", "ArtCraft Launcher", "media", "Installs and updates the Craft apps, such as PhotoCraft and FilmCraft."),
+    setupApp("Valve.Steam", "Steam", "gaming", "Valve's game store and library.", false, true),
+    setupApp("Git.Git", "Git", "developer", "Version control for code."),
+  ],
+  updates: [
+    { id: "Notepad++.Notepad++", name: "Notepad++ (64-bit x64)", installed: "8.8.8", available: "8.9.9.1" },
+    { id: "OpenJS.NodeJS", name: "Node.js", installed: "25.5.0", available: "26.12.1" },
+  ],
+};
+let bloat = [
+  { id: "MSIX|Microsoft.BingNews_1", name: "Microsoft News", publisher: "Microsoft Corporation", description: "News headlines from MSN.", recommended: true, size: 31 * MB, dataSize: 2 * MB },
+  { id: "MSIX|king.com.CandyCrushSaga_1", name: "Candy Crush Saga", publisher: "king.com", description: "A game that comes with some PCs, such as Candy Crush.", recommended: true, size: 420 * MB, dataSize: 5 * MB },
+  { id: "MSIX|Microsoft.YourPhone_1", name: "Phone Link", publisher: "Microsoft Corporation", description: "Phone Link: your phone's messages, calls and photos on the PC.", recommended: false, size: 2 * MB, dataSize: 1 * MB },
+];
 /** Send 0 to 100% over about a second through a Channel argument. */
 async function mockProgress(channel: any) {
   const id = Number(String(channel?.id ?? channel).replace(/\D/g, ""));
@@ -258,8 +309,8 @@ const handlers: Record<string, (a: any) => unknown> = {
   vorp_session: () => ({ userId: "u1", username: "file_goblin", email: "goblin@example.com" }),
   vorp_report_usage: () => null,
   check_update: () => null,
-  get_system_info: () => ({ elevated: true, databasePath: "C:\\…\\sift.sqlite", version: "0.3.1", vorp: false }),
-  get_system_details: () => ({ version: "0.3.1", elevated: true, osName: "Windows 11 Home", osBuild: "26200", computerName: "ADITYA-PC", webviewVersion: "131", databasePath: "", databaseBytes: 0, logDir: null }),
+  get_system_info: () => ({ elevated: true, databasePath: "C:\\…\\sift.sqlite", version: "0.4.0", vorp: false }),
+  get_system_details: () => ({ version: "0.4.0", elevated: true, osName: "Windows 11 Home", osBuild: "26200", computerName: "ADITYA-PC", webviewVersion: "131", databasePath: "", databaseBytes: 0, logDir: null }),
   list_drives: () => [
     { root: "C:\\", letter: "C", label: "Windows", filesystem: "NTFS", driveType: "fixed", totalBytes: 512 * GB, freeBytes: 118 * GB, usedBytes: 394 * GB, available: true, error: null },
     { root: "D:\\", letter: "D", label: "Games", filesystem: "NTFS", driveType: "fixed", totalBytes: 1024 * GB, freeBytes: 410 * GB, usedBytes: 614 * GB, available: true, error: null },
@@ -309,7 +360,7 @@ const handlers: Record<string, (a: any) => unknown> = {
   get_accent_palette: () => null,
   get_junk_report: () => junk,
   measure_junk: () => junk,
-  clean_junk: () => ({ result: { files: 0, bytes: 0, skipped: 0 }, report: junk }),
+  clean_junk: () => ({ locations: [], filesRemoved: 0, bytesFreed: 0, cancelled: false }),
   list_installed_apps: () => apps,
   list_startup_items: () => startup,
   list_scheduled_tasks: () => tasks,
@@ -489,6 +540,41 @@ const handlers: Record<string, (a: any) => unknown> = {
     { id: "device-manager", group: "tools", name: "Device Manager", description: "Devices and their drivers.", path: "C:\\Windows\\System32\\devmgmt.msc" },
     { id: "event-viewer", group: "tools", name: "Event Viewer", description: "Windows' logs of errors, warnings and events.", path: "C:\\Windows\\System32\\eventvwr.msc" },
   ],
+  check_updates: async () => {
+    await new Promise((r) => setTimeout(r, 1200));
+    return windowsUpdates;
+  },
+  install_windows_update: async (a) => {
+    await mockProgress(a.onProgress);
+    if (a.id.startsWith("00000000-0000-0000-0000-000000000002")) throw { code: "invalid_input", message: "Windows Update couldn't be reached. Check the internet connection, then try again (error 0x8024402c)." };
+    windowsUpdates = windowsUpdates.filter((u) => u.id !== a.id);
+    return { restart: a.id.includes("00000000001|") };
+  },
+  cancel_windows_update: () => undefined,
+  list_drivers: () => driverList,
+  backup_drivers: async (a) => {
+    await mockProgress(a.onProgress);
+    return { folder: "C:\\Users\\Aditya\\Documents\\Sift driver backup", drivers: 41 };
+  },
+  check_apps: async () => {
+    await new Promise((r) => setTimeout(r, 900));
+    return setupApps;
+  },
+  install_app: async (a) => {
+    await mockProgress(a.onProgress);
+    setupApps = { ...setupApps, apps: setupApps.apps.map((x) => (x.id === a.id ? { ...x, installed: true } : x)) };
+    return { restart: false };
+  },
+  update_app: async (a) => {
+    await mockProgress(a.onProgress);
+    setupApps = { ...setupApps, updates: setupApps.updates.filter((x) => x.id !== a.id) };
+    return { restart: false };
+  },
+  list_bloat: () => bloat,
+  remove_bloat: async (a) => {
+    await new Promise((r) => setTimeout(r, 500));
+    bloat = bloat.filter((b) => b.id !== a.id);
+  },
   list_changes: () => changeSets.map(({ undo: _, ...c }) => c),
   undo_change: (a) => {
     const c = changeSets.find((x) => x.id === a.id);

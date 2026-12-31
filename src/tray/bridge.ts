@@ -15,7 +15,11 @@ export function listenToTray() {
   // The close button, before the user has said what it should do.
   void listen("close-requested", () => setState({ dialog: "closeToTray", contextMenu: null }));
   // The installer asked Sift to close in the middle of a change (src-tauri/src/closing.rs).
-  void listen("close-refused", () => notify("info", "Sift's installer asked to close Sift, but Sift is still changing something. When it's done, choose Retry in the installer."));
+  void listen<"installer" | "user">("close-refused", ({ payload }) =>
+    payload === "user"
+      ? notify("info", "Sift is still changing something, and stopping halfway can leave it unfinished. To close Sift anyway, choose Exit again.")
+      : notify("info", "Sift's installer asked to close Sift, but Sift is still changing something. When it's done, choose Retry in the installer."),
+  );
   // The tray menu's "Keep running here when closed".
   void listen<CloseAction>("tray-settings", (e) => updateSettings({ closeAction: e.payload }));
 }

@@ -7,7 +7,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { formatBytes, formatDay } from "../lib/format";
 import { copyText, loadApps, openContextMenu, openInAnalyzer, openLeftovers, setState, uninstallApp, useApp, setSelection } from "../lib/store";
-import type { AppSource, IconRequest, InstalledApp } from "../lib/types";
+import { appIcon } from "../lib/icons";
+import type { AppSource, InstalledApp } from "../lib/types";
 import { Dialog, EmptyState, InfoBar, PropRow, SearchField, Splitter, ToolButton, ToolSep, usePaneWidth } from "../win/Controls";
 import { G, Glyph, SafetyIndicator, SafetyNote, ShellIcon } from "../win/Glyph";
 import { ListView, type Column, SizeCell } from "../win/ListView";
@@ -42,11 +43,6 @@ const SOURCE_TIPS: Record<AppSource, string> = {
   windows: "A package that is part of Windows",
   package: "A package installed from outside the Microsoft Store",
 };
-
-function appIcon(a: InstalledApp, large = false): IconRequest | null {
-  if (a.packageFullName) return { kind: "package", value: a.packageFullName, large };
-  return a.displayIcon ? { kind: "location", value: a.displayIcon, large } : null;
-}
 
 /** Package folders sit in WindowsApps, which can't be listed: open them rather than select them. */
 function openInstallFolder(a: InstalledApp) {
@@ -220,9 +216,9 @@ export function AppsTab() {
           <option value="desktop">Desktop apps</option>
           <option value="packages">Store and packaged apps</option>
         </select>
-        <label className="flex items-center gap-[6px] whitespace-nowrap px-1">
+        <label className="flex items-center gap-[6px] whitespace-nowrap px-1" title="Also show system components and updates">
           <input type="checkbox" checked={showSystem} onChange={(e) => setShowSystem(e.target.checked)} />
-          Show system components and updates
+          Show system items
         </label>
         <ToolButton glyph={G.refresh} label="Refresh" showLabel={false} onClick={() => void loadApps()} title="Refresh (F5)" />
         <span className="flex-1" />

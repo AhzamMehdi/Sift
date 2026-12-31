@@ -34,7 +34,7 @@ const PANEL_HEIGHT: f64 = 440.0;
 const PANEL_MARGIN: f64 = 12.0;
 
 /// The window's pages, in its order (src/lib/store.ts TABS), with menu mnemonics.
-const TABS: [(&str, &str); 11] = [
+const TABS: [(&str, &str); 12] = [
     ("drives", "&Drives"),
     ("analyzer", "Disk &Analyzer"),
     ("large", "&Large Files"),
@@ -46,6 +46,7 @@ const TABS: [(&str, &str); 11] = [
     ("startup", "&Startup"),
     ("tweaks", "&Tweaks"),
     ("system", "S&ystem"),
+    ("setup", "PC Set&up"),
 ];
 
 /// What the window's close button does (Tools > Options).
@@ -163,7 +164,10 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
                     let _ = app.emit_to(MAIN, CLOSE_EVENT, ());
                 }
                 // Exit, or the UI never loaded and cannot ask.
-                _ => app.exit(0),
+                _ => {
+                    api.prevent_close();
+                    crate::closing::quit(app);
+                }
             }
         }
         (PANEL, WindowEvent::CloseRequested { api, .. }) => {
@@ -298,7 +302,7 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
         "closeToTray" => toggle_close_to_tray(app),
         "quit" => {
             tracing::info!("exit from the tray");
-            app.exit(0);
+            crate::closing::quit(app);
         }
         _ => {
             if let Some(root) = id.strip_prefix("scan:") {
@@ -753,7 +757,7 @@ mod tests {
         for c in [CloseAction::Ask, CloseAction::Tray, CloseAction::Exit] {
             assert_eq!(CloseAction::from_u8(c.to_u8()), c);
         }
-        assert_eq!(TABS.map(|(id, _)| id), ["drives", "analyzer", "large", "duplicates", "empty", "insights", "junk", "apps", "startup", "tweaks", "system"]);
+        assert_eq!(TABS.map(|(id, _)| id), ["drives", "analyzer", "large", "duplicates", "empty", "insights", "junk", "apps", "startup", "tweaks", "system", "setup"]);
     }
 
     #[test]

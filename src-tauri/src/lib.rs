@@ -1,14 +1,18 @@
+mod app_icons;
 mod apps;
+mod bloat;
 mod categories;
 mod changes;
 mod closing;
 mod clean;
 mod cmd_removal;
+mod cmd_setup;
 mod cmd_system;
 mod cmd_tools;
 mod commands;
 mod db;
 mod dns;
+mod drivers;
 mod dupes;
 mod error;
 mod features;
@@ -41,8 +45,12 @@ mod updates;
 mod update;
 #[cfg(feature = "vorp")]
 mod vorp;
+mod winget;
 #[cfg(windows)]
 mod winreg;
+#[cfg(windows)]
+mod wmi;
+mod wu;
 
 use std::sync::Mutex;
 
@@ -206,6 +214,16 @@ pub fn run() {
             cmd_removal::recorded_installs,
             cmd_removal::remove_leftovers,
             cmd_removal::uninstall_app,
+            cmd_setup::check_updates,
+            cmd_setup::install_windows_update,
+            cmd_setup::cancel_windows_update,
+            cmd_setup::list_drivers,
+            cmd_setup::backup_drivers,
+            cmd_setup::check_apps,
+            cmd_setup::install_app,
+            cmd_setup::update_app,
+            cmd_setup::list_bloat,
+            cmd_setup::remove_bloat,
             tray::set_tray_settings,
             tray::hide_to_tray,
             tray::tray_action,

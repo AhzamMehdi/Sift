@@ -11,7 +11,8 @@ import { formatCount } from "../lib/format";
 import { applyTweaks, loadTweaks, openContextMenu, setState, useApp } from "../lib/store";
 import type { TweakApplies, TweakApplyReport, TweakGroup, TweakItem, TweakState } from "../lib/types";
 import { Dialog, EmptyState, InfoBar, PropRow, Splitter, ToolButton, ToolSep, usePaneWidth, Switch } from "../win/Controls";
-import { G, Glyph, SafetyIndicator, SafetyNote } from "../win/Glyph";
+import { tweakGlyph, TWEAK_GROUP_GLYPHS } from "../win/glyphMaps";
+import { G, Glyph, RowGlyph, SafetyIndicator, SafetyNote } from "../win/Glyph";
 import { ListView, type Column } from "../win/ListView";
 import { DetailsFrame, TabStatus, TabToolbar } from "./shared";
 
@@ -103,9 +104,16 @@ export function TweaksTab() {
       width: 320,
       render: (r) =>
         r.kind === "group" ? (
-          <span className="truncate">{GROUPS[r.group].label}</span>
+          <>
+            <RowGlyph g={TWEAK_GROUP_GLYPHS[r.group]} />
+            <span className="truncate">{GROUPS[r.group].label}</span>
+          </>
         ) : (
-          <span className="truncate">{r.t.name}</span>
+          <>
+            <span className="w-[10px] shrink-0" />
+            <RowGlyph g={tweakGlyph(r.t)} />
+            <span className="truncate">{r.t.name}</span>
+          </>
         ),
     },
     {
@@ -244,8 +252,13 @@ export function TweaksTab() {
 function TweakDetails({ t, wanted, marked }: { t: TweakItem; wanted: boolean | null; marked: boolean }) {
   return (
     <div className="flex h-full flex-col overflow-y-auto p-3">
-      <div className="selectable break-words text-[13px] font-semibold">{t.name}</div>
-      <div style={{ color: "var(--text-2)" }}>{GROUPS[t.group].label}</div>
+      <div className="flex items-center gap-3">
+        <Glyph g={tweakGlyph(t)} size={24} style={{ flexShrink: 0, color: "var(--text-2)" }} />
+        <div className="min-w-0">
+          <div className="selectable break-words text-[13px] font-semibold">{t.name}</div>
+          <div style={{ color: "var(--text-2)" }}>{GROUPS[t.group].label}</div>
+        </div>
+      </div>
       <p className="mt-2">{t.description}</p>
       {t.unavailable && (
         <div className="mt-2 flex gap-[7px]" style={{ color: "var(--text-2)" }}>

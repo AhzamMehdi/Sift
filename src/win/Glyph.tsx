@@ -67,6 +67,59 @@ export const G = {
   filter: "",
   link: "",
   clear: "",
+  display: "\uE7F4",
+  sound: "\uE767",
+  bluetooth: "\uE702",
+  camera: "\uE722",
+  keyboard: "\uE765",
+  mouse: "\uE962",
+  fingerprint: "\uE928",
+  usb: "\uE88E",
+  sdcard: "\uE7F1",
+  chip: "\uE950",
+  globe: "\uE774",
+  message: "\uE8BD",
+  document: "\uE8A5",
+  lock: "\uE72E",
+  eye: "\uE7B3",
+  hidden: "\uED1A",
+  light: "\uE793",
+  sun: "\uE706",
+  moon: "\uE708",
+  color: "\uE790",
+  taskbar: "\uE90E",
+  tag: "\uE8EC",
+  location: "\uE81D",
+  feedback: "\uED15",
+  bulb: "\uEA80",
+  megaphone: "\uE789",
+  sort: "\uE8CB",
+  menu: "\uE700",
+  undo: "\uE7A7",
+  help: "\uE897",
+  add: "\uE710",
+  download: "\uE896",
+  cloud: "\uE753",
+  sync: "\uE895",
+  lockScreen: "\uEE3F",
+  font: "\uE8D2",
+  diagnostic: "\uE9D9",
+  person: "\uE77B",
+  alignLeft: "\uE8E4",
+  taskView: "\uE7C4",
+  widgets: "\uE8A9",
+  largeFile: "\uE8E5",
+  emptyFolder: "\uE8B7",
+  pie: "\uEB05",
+  statusBar: "\uE75B",
+  toolbox: "\uEC7A",
+  key: "\uE8D7",
+  people: "\uE716",
+  openWindow: "\uE8A7",
+  package: "\uE7B8",
+  cursor: "\uE8B0",
+  stopwatch: "\uE916",
+  windowed: "\uE737",
 } as const;
 
 export function Glyph({ g, size = 14, className = "", style }: { g: string; size?: number; className?: string; style?: CSSProperties }) {
@@ -103,7 +156,7 @@ export function SafetyIndicator({ level, reason, short = false }: { level: Safet
   return (
     <span className={`safety ${level}`} title={reason ? `${SAFETY_LABELS[level]}: ${reason}` : SAFETY_LABELS[level]}>
       <span className="dot" />
-      {!short && SAFETY_LABELS[level]}
+      {!short && <span className="truncate">{SAFETY_LABELS[level]}</span>}
     </span>
   );
 }

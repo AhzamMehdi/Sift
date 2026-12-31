@@ -1,9 +1,11 @@
-//! Runs one of Windows' own command-line tools (DISM, sfc, netsh, ipconfig) without a
-//! window, reporting its progress and keeping what it says.
+//! Runs one of Windows' own command-line tools (DISM, sfc, netsh, ipconfig, pnputil, and
+//! winget) without a window, reporting its progress and keeping what it says.
 //!
-//! Only `features.rs` and `repair.rs` start tools, from fixed lists; nothing the UI sends
-//! becomes part of a command. What a tool says is in the language Windows uses, so Sift
-//! shows it as is rather than reading meaning into it; only percentages are picked out.
+//! Only `features.rs`, `repair.rs`, `drivers.rs` and `winget.rs` start tools. Commands come
+//! from fixed lists; the one thing the UI chooses is an app's winget id, which `winget.rs`
+//! accepts only from its own catalogue or from the updates winget itself listed. What a tool
+//! says is in the language Windows uses, so Sift shows it as is rather than reading meaning
+//! into it; only percentages are picked out.
 
 use serde::Serialize;
 
@@ -14,6 +16,8 @@ pub enum Encoding {
     Oem,
     /// UTF-16 (sfc).
     Utf16,
+    /// UTF-8 (winget).
+    Utf8,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -26,6 +30,7 @@ pub struct Tool {
 pub const DISM: Tool = Tool { program: "Dism.exe", encoding: Encoding::Oem };
 pub const SFC: Tool = Tool { program: "sfc.exe", encoding: Encoding::Utf16 };
 pub const NETSH: Tool = Tool { program: "netsh.exe", encoding: Encoding::Oem };
+pub const PNPUTIL: Tool = Tool { program: "pnputil.exe", encoding: Encoding::Oem };
 pub const IPCONFIG: Tool = Tool { program: "ipconfig.exe", encoding: Encoding::Oem };
 
 #[derive(Debug, Clone, Serialize)]
@@ -68,6 +73,7 @@ impl Lines {
     fn decode(&self, bytes: &[u8]) -> String {
         match self.encoding {
             Encoding::Oem => oem(bytes),
+            Encoding::Utf8 => String::from_utf8_lossy(bytes).into_owned(),
             Encoding::Utf16 => String::from_utf16_lossy(&bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()),
         }
     }
@@ -134,15 +140,23 @@ fn oem(bytes: &[u8]) -> String {
 /// Run a tool from System32 to its end.
 #[cfg(windows)]
 pub fn run(tool: Tool, args: &[&str], on_progress: &mut dyn FnMut(JobProgress)) -> crate::error::AppResult<Finished> {
+    let system = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join("System32");
+    run_program(&system.join(tool.program), tool.encoding, args, on_progress)
+}
+
+/// Run a program by its full path to its end.
+#[cfg(windows)]
+pub fn run_program(program: &std::path::Path, encoding: Encoding, args: &[&str], on_progress: &mut dyn FnMut(JobProgress)) -> crate::error::AppResult<Finished> {
     use std::io::Read;
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let name = program.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let system = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join("System32");
-    tracing::info!(program = tool.program, ?args, "running a Windows tool");
+    tracing::info!(program = %name, ?args, "running a Windows tool");
     // All of these tools write their errors to standard output.
-    let mut child = Command::new(system.join(tool.program))
+    let mut child = Command::new(program)
         .args(args)
         .current_dir(&system)
         .stdin(Stdio::null())
@@ -150,7 +164,7 @@ pub fn run(tool: Tool, args: &[&str], on_progress: &mut dyn FnMut(JobProgress)) 
         .stderr(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()?;
-    let mut lines = Lines::new(tool.encoding);
+    let mut lines = Lines::new(encoding);
     let mut last = -1.0f32;
     if let Some(mut out) = child.stdout.take() {
         let mut buf = [0u8; 4096];
@@ -172,12 +186,17 @@ pub fn run(tool: Tool, args: &[&str], on_progress: &mut dyn FnMut(JobProgress)) 
     }
     let code = child.wait()?.code().unwrap_or(-1);
     let summary = lines.finish();
-    tracing::info!(program = tool.program, code, summary = summary.join(" / "), "Windows tool finished");
+    tracing::info!(program = %name, code, summary = summary.join(" / "), "Windows tool finished");
     Ok(Finished { code, summary })
 }
 
 #[cfg(not(windows))]
 pub fn run(_: Tool, _: &[&str], _: &mut dyn FnMut(JobProgress)) -> crate::error::AppResult<Finished> {
+    Err(crate::error::AppError::InvalidInput("These tools exist only on Windows.".into()))
+}
+
+#[cfg(not(windows))]
+pub fn run_program(_: &std::path::Path, _: Encoding, _: &[&str], _: &mut dyn FnMut(JobProgress)) -> crate::error::AppResult<Finished> {
     Err(crate::error::AppError::InvalidInput("These tools exist only on Windows.".into()))
 }
 
